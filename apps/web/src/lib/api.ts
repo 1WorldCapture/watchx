@@ -1,0 +1,230 @@
+import type {
+  ProposalActionType,
+  TopicPortfolioItem,
+  TopicProposalPayload,
+  TopicSpec,
+  TopicStatus,
+  UpdateImportance,
+  UpdateSource,
+  UserProfile,
+} from "@watchx/shared";
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  timestamp: number;
+  toolNames?: string[];
+}
+
+export interface TopicProposalItem {
+  id: string;
+  userId: string;
+  actionType: ProposalActionType;
+  payload: TopicProposalPayload;
+  diffSummary: string;
+  status: "pending" | "confirmed" | "rejected" | "expired";
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface ChatHistoryResponse {
+  messages: ChatMessage[];
+  pendingProposals: TopicProposalItem[];
+  llmConfigured: boolean;
+}
+
+export interface SendChatResponse {
+  reply: string;
+  status: "done" | "unanswered";
+  reason?: string;
+  messages: ChatMessage[];
+  pendingProposals: TopicProposalItem[];
+}
+
+export interface FeedUpdateItem {
+  id: string;
+  topicId: string;
+  topicTitle?: string;
+  runId: string | null;
+  title: string;
+  summaryMd: string;
+  importance: UpdateImportance;
+  sources: UpdateSource[];
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface AgentRunItem {
+  id: string;
+  topicId: string | null;
+  agentType: "master" | "topic";
+  status: "queued" | "running" | "succeeded" | "failed" | "aborted";
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number;
+  hasNewUpdate: boolean;
+  errorMessage: string | null;
+}
+
+export interface TopicDetailResponse {
+  topic: TopicPortfolioItem;
+  spec: TopicSpec | null;
+  state: {
+    knownSummary: string;
+    seenUrlsCount: number;
+    consecutiveEmptyRuns: number;
+    lastCheckedAt: string | null;
+  } | null;
+  updates: FeedUpdateItem[];
+  runs: AgentRunItem[];
+}
+
+export interface UsageSummary {
+  totalCredits: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalToolUnits: number;
+  totalDurationMs: number;
+  eventCount: number;
+}
+
+export interface ConfirmProposalResponse {
+  proposalId: string;
+  actionType: ProposalActionType;
+  affectedTopicIds: string[];
+  summary: string;
+  initialRun?: {
+    topicId: string;
+    runId: string;
+    hasNewUpdate: boolean;
+    summary: string;
+  } | null;
+}
+
+export interface TriggerTopicRunResponse {
+  runId: string;
+  hasNewUpdate: boolean;
+  summary: string;
+}
+
+async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...init?.headers,
+    },
+  });
+
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error ?? `请求失败 (HTTP ${res.status})`);
+  }
+  return data;
+}
+
+export async function fetchCurrentUser(): Promise<UserProfile | null> {
+  const res = await fetch("/api/auth/me");
+  if (!res.ok) return null;
+  const data = (await res.json()) as { user: UserProfile };
+  return data.user;
+}
+
+export async function logoutUser(): Promise<void> {
+  await fetch("/api/auth/logout", { method: "POST" });
+}
+
+export async function fetchChatHistory(): Promise<ChatHistoryResponse> {
+  return apiJson<ChatHistoryResponse>("/api/chat/history");
+}
+
+export async function sendChatMessage(
+  message: string,
+  requestId?: string,
+): Promise<SendChatResponse> {
+  return apiJson<SendChatResponse>("/api/chat/messages", {
+    method: "POST",
+    body: JSON.stringify({ message, requestId }),
+  });
+}
+
+export async function fetchTopics(): Promise<TopicPortfolioItem[]> {
+  const data = await apiJson<{ topics: TopicPortfolioItem[] }>("/api/topics");
+  return data.topics;
+}
+
+export async function fetchTopicDetail(topicId: string): Promise<TopicDetailResponse> {
+  return apiJson<TopicDetailResponse>(`/api/topics/${encodeURIComponent(topicId)}`);
+}
+
+export async function confirmTopicProposal(
+  proposalId: string,
+  options: { runNow?: boolean } = {},
+): Promise<ConfirmProposalResponse> {
+  return apiJson<ConfirmProposalResponse>(
+    `/api/topics/proposals/${encodeURIComponent(proposalId)}/confirm`,
+    {
+      method: "POST",
+      body: JSON.stringify({ runNow: Boolean(options.runNow) }),
+    },
+  );
+}
+
+export async function rejectTopicProposal(proposalId: string): Promise<void> {
+  await apiJson(`/api/topics/proposals/${encodeURIComponent(proposalId)}/reject`, {
+    method: "POST",
+  });
+}
+
+export async function updateTopicStatus(
+  topicId: string,
+  status: Extract<TopicStatus, "active" | "paused" | "archived">,
+): Promise<TopicPortfolioItem> {
+  const data = await apiJson<{ topic: TopicPortfolioItem }>(
+    `/api/topics/${encodeURIComponent(topicId)}/status`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    },
+  );
+  return data.topic;
+}
+
+export async function triggerTopicRun(topicId: string): Promise<TriggerTopicRunResponse> {
+  return apiJson<TriggerTopicRunResponse>(
+    `/api/topics/${encodeURIComponent(topicId)}/run`,
+    {
+      method: "POST",
+    },
+  );
+}
+
+export async function fetchFeedUpdates(): Promise<FeedUpdateItem[]> {
+  const data = await apiJson<{ updates: FeedUpdateItem[] }>("/api/updates");
+  return data.updates;
+}
+
+export async function markUpdateAsRead(updateId: string): Promise<void> {
+  await apiJson(`/api/updates/${encodeURIComponent(updateId)}/read`, {
+    method: "PATCH",
+  });
+}
+
+export async function fetchUsageSummary(): Promise<UsageSummary> {
+  const data = await apiJson<{ usage: UsageSummary }>("/api/usage/summary");
+  return data.usage;
+}
+
+export function formatCadence(minutes: number): string {
+  if (minutes < 60) return `每 ${minutes} 分钟`;
+  if (minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    return days === 1 ? "每天" : `每 ${days} 天`;
+  }
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return hours === 1 ? "每小时" : `每 ${hours} 小时`;
+  }
+  return `每 ${minutes} 分钟`;
+}
