@@ -1,3 +1,4 @@
+import type { UserProfile } from "@watchx/shared";
 import type { UserWorkspace } from "./workspace/user-workspace.js";
 
 export interface Env {
@@ -22,15 +23,7 @@ export interface Env {
   ADMIN_EMAILS?: string;
 }
 
-export interface AuthUser {
-  id: string;
-  email: string;
-  displayName: string;
-  createdAt: string;
-  isAdmin: boolean;
-}
-
 export interface AppVariables {
-  user: AuthUser;
+  user: UserProfile;
   sessionId: string;
 }

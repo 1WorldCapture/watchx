@@ -1,4 +1,4 @@
-import { RegistrationModeSchema, type RegistrationMode } from "@watchx/shared";
+import { RegistrationModeSchema, type InviteItem, type RegistrationMode, type WaitlistItem } from "@watchx/shared";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { generateOpaqueToken } from "../auth/crypto.js";
@@ -10,27 +10,6 @@ const DEFAULT_REGISTRATION_MODE: RegistrationMode = "invite_only";
 export type InviteCheck =
   | { ok: true; inviteId: string }
   | { ok: false; reason: "invite_invalid" | "invite_email_mismatch" };
-
-export interface InviteItem {
-  id: string;
-  code: string;
-  email: string | null;
-  note: string;
-  createdAt: string;
-  usedAt: string | null;
-  usedByEmail: string | null;
-  revokedAt: string | null;
-}
-
-export interface WaitlistItem {
-  id: string;
-  email: string;
-  note: string;
-  createdAt: string;
-  status: "waiting" | "invited" | "registered";
-  /** Code of the newest unused invite for this email, so the admin can copy its link again. */
-  inviteCode: string | null;
-}
 
 /**
  * Registration gate: admin-controlled mode, single-use invite codes, and the waitlist.

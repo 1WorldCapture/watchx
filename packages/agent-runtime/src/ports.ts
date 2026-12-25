@@ -1,6 +1,8 @@
 import type {
+  AppliedProposalResult,
   TopicPortfolioItem,
   TopicProposalPayload,
+  TopicProposalRecord,
   TopicSignalType,
   TopicSpec,
   TopicState,
@@ -23,23 +25,7 @@ export interface TopicDetailRecord {
   recentUpdates: TopicUpdate[];
 }
 
-export interface TopicProposalRecord {
-  id: string;
-  userId: string;
-  actionType: TopicProposalPayload["actionType"];
-  payload: TopicProposalPayload;
-  diffSummary: string;
-  status: "pending" | "confirmed" | "rejected" | "expired";
-  createdAt: string;
-  resolvedAt: string | null;
-}
-
-export interface AppliedProposalResult {
-  proposalId: string;
-  actionType: TopicProposalPayload["actionType"];
-  affectedTopicIds: string[];
-  summary: string;
-}
+export type { AppliedProposalResult, TopicProposalRecord };
 
 export interface TopicSignalRecord {
   id: string;
