@@ -2,7 +2,12 @@
 
 import type { TopicPortfolioItem, TopicStatus, UpdateImportance, UpdateSource } from "@watchx/shared";
 import { Activity, AlertTriangle, CheckCheck, Pause, Play, RefreshCw } from "lucide-react";
-import { Fragment, type ReactNode, useState } from "react";
+import type { Root } from "mdast";
+import { findAndReplace } from "mdast-util-find-and-replace";
+import { useState } from "react";
+import Markdown, { type Components } from "react-markdown";
+import remarkCjkFriendly from "remark-cjk-friendly";
+import remarkGfm from "remark-gfm";
 import { type FeedUpdateItem, formatCadence, formatRelativeTime } from "@/lib/api";
 import { Badge, Button, TopicStatusBadge } from "./ui";
 
@@ -24,41 +29,49 @@ function ImportanceLabel({ importance }: { importance: UpdateImportance }) {
   return <span className="shrink-0 text-fg-2">新进展</span>;
 }
 
-/** Turns "[2]" markers into citation chips that link to the matching source. */
-function withCitations(text: string, sources: UpdateSource[]): ReactNode[] {
-  return text.split(/(\[\d+\])/g).map((part, i) => {
-    const match = /^\[(\d+)\]$/.exec(part);
-    const source = match ? sources[Number(match[1]) - 1] : undefined;
-    if (!match || !source) return <Fragment key={i}>{part}</Fragment>;
-    return (
-      <a
-        key={i}
-        href={source.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={source.title}
-        className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-muted px-1 align-[2px] text-[11px] leading-none font-semibold text-fg-2 no-underline hover:bg-line-strong"
-      >
-        {match[1]}
-      </a>
+// Resolve citations in parsed text only, leaving code and Markdown links intact.
+function remarkCitations(sources: UpdateSource[]) {
+  return (tree: Root) => {
+    findAndReplace(
+      tree,
+      [/\[(\d+)\]/g, (_, index: string) => {
+        const source = sources[Number(index) - 1];
+        if (!source) return false;
+        return {
+          type: "link",
+          url: source.url,
+          title: source.title,
+          data: { hProperties: { className: ["brief-citation"] } },
+          children: [{ type: "text", value: index }],
+        };
+      }],
+      { ignore: ["link", "linkReference"] },
     );
-  });
+  };
 }
 
+const briefComponents: Components = {
+  a: ({ node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+  // Don't automatically request third-party images in generated briefs.
+  img: ({ alt }) => alt,
+  table: ({ children }) => (
+    <div className="overflow-x-auto">
+      <table>{children}</table>
+    </div>
+  ),
+};
+
 function BriefSummary({ markdown, sources }: { markdown: string; sources: UpdateSource[] }) {
-  const lines = markdown.split("\n").map((l) => l.trim()).filter(Boolean);
-  const isList = lines.length > 0 && lines.every((l) => /^[-*]\s+/.test(l));
-  if (isList) {
-    return (
-      <ul className="mt-2 list-disc space-y-0.5 pl-[18px] text-body text-fg-2 marker:text-fg-3">
-        {lines.map((line, i) => (
-          <li key={i}>{withCitations(line.replace(/^[-*]\s+/, "").replace(/\s+(\[\d+\])/g, "$1"), sources)}</li>
-        ))}
-      </ul>
-    );
-  }
   return (
-    <div className="mt-2 text-body whitespace-pre-wrap text-fg-2">{withCitations(markdown, sources)}</div>
+    <div className="brief-markdown mt-2 text-body wrap-anywhere text-fg-2">
+      <Markdown
+        remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkCitations, sources]]}
+        components={briefComponents}
+        skipHtml
+      >
+        {markdown}
+      </Markdown>
+    </div>
   );
 }
 
