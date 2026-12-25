@@ -3,6 +3,15 @@ import { z } from "zod";
 export const UsageCategorySchema = z.enum(["llm", "tool", "runtime"]);
 export type UsageCategory = z.infer<typeof UsageCategorySchema>;
 
+export interface UsageSummary {
+  totalCredits: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalToolUnits: number;
+  totalDurationMs: number;
+  eventCount: number;
+}
+
 export const UsageEventInputSchema = z.object({
   userId: z.string(),
   topicId: z.string().nullable().default(null),

@@ -1,5 +1,5 @@
 import { TopicStatusSchema } from "@watchx/shared";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -8,10 +8,10 @@ import {
   agentRuns,
   topics,
   updates,
-  usageEvents,
 } from "../db/schema.js";
 import type { AppVariables, Env } from "../env.js";
 import { D1TopicService } from "../services/topic-service.js";
+import { D1UsageService } from "../services/usage-service.js";
 
 const UpdateStatusBodySchema = z.object({
   status: TopicStatusSchema.extract(["active", "paused", "archived"]),
@@ -231,19 +231,6 @@ feedRoutes.patch("/updates/:updateId/read", async (c) => {
 
 feedRoutes.get("/usage/summary", async (c) => {
   const user = c.get("user");
-  const db = drizzle(c.env.DB);
-
-  const [totals] = await db
-    .select({
-      totalCredits: sql<number>`coalesce(sum(${usageEvents.estimatedCredits}), 0)`,
-      totalInputTokens: sql<number>`coalesce(sum(${usageEvents.inputTokens}), 0)`,
-      totalOutputTokens: sql<number>`coalesce(sum(${usageEvents.outputTokens}), 0)`,
-      totalToolUnits: sql<number>`coalesce(sum(${usageEvents.toolUnits}), 0)`,
-      totalDurationMs: sql<number>`coalesce(sum(${usageEvents.durationMs}), 0)`,
-      eventCount: sql<number>`count(*)`,
-    })
-    .from(usageEvents)
-    .where(eq(usageEvents.userId, user.id));
-
-  return c.json({ usage: totals });
+  const usage = await new D1UsageService(c.env.DB).getSummary(user.id);
+  return c.json({ usage });
 });

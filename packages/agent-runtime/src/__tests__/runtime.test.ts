@@ -197,10 +197,10 @@ describe("extractLlmUsageFromEntries & projectChatTranscript", () => {
           timestamp: 1100,
           content: [{ type: "text", text: "I checked your topics and prepared a proposal." }],
           usage: {
-            input: 1500,
+            input: 900,
             output: 300,
             cacheRead: 500,
-            cacheWrite: 0,
+            cacheWrite: 100,
             totalTokens: 1800,
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
           },

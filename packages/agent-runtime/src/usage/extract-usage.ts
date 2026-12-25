@@ -46,7 +46,9 @@ export function extractLlmUsageFromEntries(
       found = true;
       provider = assistantMsg.provider || provider || "watchx-llm";
       model = assistantMsg.model || model || "default";
-      inputTokens += usage.input ?? 0;
+      // Pi reports three disjoint input buckets. WatchX's rate card expects
+      // total input and discounts cache reads only (writes cost normal input).
+      inputTokens += (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
       cachedTokens += usage.cacheRead ?? 0;
       outputTokens += usage.output ?? 0;
     }

@@ -102,6 +102,12 @@ export function createTopicExtension(deps: TopicExtensionDeps) {
     parameters: CompleteTopicCheckParams,
     replay: "unsafe",
     async execute(args) {
+      if (args.hasNewUpdate && (!args.updateTitle?.trim() || !args.updateSummaryMd?.trim())) {
+        return {
+          isError: true,
+          output: [{ type: "text", text: "A new update requires both updateTitle and updateSummaryMd." }],
+        };
+      }
       const ctx = deps.getRunContext();
       const validatedSources = (args.sources ?? [])
         .map((s) => UpdateSourceSchema.safeParse(s))
