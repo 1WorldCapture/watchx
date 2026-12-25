@@ -46,7 +46,7 @@ pnpm dev:web      # http://127.0.0.1:3000
 Registration is **invite-only by default**. Visitors without an invite can join the waitlist from the login page.
 
 - `ADMIN_EMAILS` (comma-separated) names the admins. Admins can always register, and they see a shield icon in the workspace that opens `/admin`.
-- In `/admin`, admins switch between invite-only and open registration, create single-use invite links (optionally bound to one email), revoke unused invites, and invite people from the waitlist with one click. Invite links are copied to the clipboard; WatchX does not email them.
+- In `/admin`, admins switch between invite-only and open registration, create single-use invite links (optionally bound to one email), revoke unused invites, invite people from the waitlist with one click, and override runtime model/provider URLs and API keys (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_FAST_MODEL`, `TINYFISH_API_KEY`, tool provider endpoints, and `ADMIN_EMAILS`) in D1 with live hot-reload and LLM connectivity testing. Invite links are copied to the clipboard; WatchX does not email them.
 
 ## Deploying to Cloudflare (`dev` & `production`)
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type { RegistrationMode, UserProfile } from "@watchx/shared";
+import type { RegistrationMode, RuntimeConfigResponse, UserProfile } from "@watchx/shared";
 import { ArrowLeft, Check, Copy, Loader2, Mail, Plus, ShieldCheck, Users } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import {
@@ -8,6 +8,7 @@ import {
   fetchAdminSettings,
   fetchCurrentUser,
   fetchInvites,
+  fetchRuntimeConfig,
   fetchWaitlist,
   formatRelativeTime,
   inviteLink,
@@ -16,6 +17,7 @@ import {
   updateRegistrationMode,
   type WaitlistItem,
 } from "@/lib/api";
+import { AdminRuntimeConfigSection } from "./admin-runtime-config";
 import { Badge, Button, type Tone } from "./ui";
 
 const MODE_OPTIONS: { value: RegistrationMode; title: string; description: string }[] = [
@@ -59,6 +61,7 @@ export function AdminConsole() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [registrationMode, setRegistrationMode] = useState<RegistrationMode | null>(null);
+  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeConfigResponse | null>(null);
   const [savingMode, setSavingMode] = useState(false);
   const [invites, setInvites] = useState<InviteItem[]>([]);
   const [waitlist, setWaitlist] = useState<WaitlistItem[]>([]);
@@ -75,12 +78,14 @@ export function AdminConsole() {
   }, []);
 
   const loadData = useCallback(async () => {
-    const [mode, inviteRows, waitlistRows] = await Promise.all([
+    const [mode, runtime, inviteRows, waitlistRows] = await Promise.all([
       fetchAdminSettings(),
+      fetchRuntimeConfig(),
       fetchInvites(),
       fetchWaitlist(),
     ]);
     setRegistrationMode(mode);
+    setRuntimeConfig(runtime);
     setInvites(inviteRows);
     setWaitlist(waitlistRows);
   }, []);
@@ -261,6 +266,15 @@ export function AdminConsole() {
             })}
           </div>
         </Section>
+
+        {runtimeConfig && (
+          <AdminRuntimeConfigSection
+            config={runtimeConfig}
+            onUpdated={setRuntimeConfig}
+            onToast={showToast}
+            onError={setError}
+          />
+        )}
 
         <Section
           title="Waitlist"

@@ -7,7 +7,11 @@ import {
   createTopicExtension,
   TOPIC_EXTENSION_NAME,
 } from "../extensions/topic-extension.js";
-import { createOpenAICompatibleModels, WATCHX_LLM_PROVIDER_ID } from "../llm/openai-compatible.js";
+import {
+  applyOpenAICompatibleConfig,
+  createOpenAICompatibleModels,
+  WATCHX_LLM_PROVIDER_ID,
+} from "../llm/openai-compatible.js";
 import type { TopicDetailRecord, TopicRepositoryPort } from "../ports.js";
 import {
   createSchedulerExtension,
@@ -68,6 +72,47 @@ describe("createOpenAICompatibleModels", () => {
       apiKey: "sk-custom-key",
       baseUrl: "https://gateway.example.com/v1",
     });
+  });
+
+  it("hot-reloads provider URL, API key, and models in-place on the same MutableModels instance", async () => {
+    const bundle = createOpenAICompatibleModels({});
+    const modelsRef = bundle.models;
+    expect(bundle.configured).toBe(false);
+
+    applyOpenAICompatibleConfig(bundle, {
+      baseUrl: "https://runtime-a.example/v1/",
+      apiKey: "sk-runtime-a",
+      model: "model-a",
+    });
+    expect(bundle.models).toBe(modelsRef);
+    expect(bundle.configured).toBe(true);
+    expect(bundle.models.getModel(WATCHX_LLM_PROVIDER_ID, "model-a")?.baseUrl).toBe(
+      "https://runtime-a.example/v1",
+    );
+    expect((await bundle.models.getAuth(WATCHX_LLM_PROVIDER_ID))?.auth).toEqual({
+      apiKey: "sk-runtime-a",
+      baseUrl: "https://runtime-a.example/v1",
+    });
+
+    applyOpenAICompatibleConfig(bundle, {
+      baseUrl: "https://runtime-b.example/v1",
+      apiKey: "sk-runtime-b",
+      model: "model-b",
+    });
+    expect(bundle.models).toBe(modelsRef);
+    expect(bundle.models.getModel(WATCHX_LLM_PROVIDER_ID, "model-a")).toBeUndefined();
+    expect(bundle.models.getModel(WATCHX_LLM_PROVIDER_ID, "model-b")?.baseUrl).toBe(
+      "https://runtime-b.example/v1",
+    );
+    expect((await bundle.models.getAuth(WATCHX_LLM_PROVIDER_ID))?.auth).toEqual({
+      apiKey: "sk-runtime-b",
+      baseUrl: "https://runtime-b.example/v1",
+    });
+
+    applyOpenAICompatibleConfig(bundle, {});
+    expect(bundle.configured).toBe(false);
+    expect(bundle.defaultModel).toBeUndefined();
+    expect(bundle.models.getProvider(WATCHX_LLM_PROVIDER_ID)).toBeUndefined();
   });
 });
 

@@ -6,6 +6,7 @@ import { createRegistry, Harness, ROOT_CONVERSATION_ID } from "@earendil-works/p
 import {
   type ActiveTopicRunContext,
   AgUiLiveStreamTracker,
+  applyOpenAICompatibleConfig,
   buildTopicCheckPrompt,
   type ChatTranscriptMessage,
   createMasterExtension,
@@ -26,6 +27,11 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { agentRuns } from "../db/schema.js";
 import type { Env } from "../env.js";
+import {
+  D1RuntimeConfigService,
+  type ResolvedRuntimeConfig,
+  resolveRuntimeConfigFromEnv,
+} from "../services/runtime-config-service.js";
 import { D1TopicService } from "../services/topic-service.js";
 import { D1UsageService } from "../services/usage-service.js";
 import { createMeteredToolRouter } from "../tools/create-tools.js";
@@ -88,16 +94,18 @@ function extractLatestUserPromptFromAgUi(payload: AgUiRunPayload): string {
 export class UserWorkspace extends DurableObject<Env> {
   private readonly topicService = new D1TopicService(this.env.DB);
   private readonly usageService = new D1UsageService(this.env.DB);
+  private readonly runtimeConfigService = new D1RuntimeConfigService(this.env);
+  private effectiveRuntimeConfig: ResolvedRuntimeConfig = resolveRuntimeConfigFromEnv(this.env);
   private cachedUserId: string | null = null;
   private activeTopicRun: ActiveTopicRunContext | null = null;
   private lastCompletedTopicCheck: { hasNewUpdate: boolean; updateId?: string; summary: string } | null =
     null;
 
   private readonly modelsBundle = createOpenAICompatibleModels({
-    baseUrl: this.env.LLM_BASE_URL,
-    apiKey: this.env.LLM_API_KEY,
-    model: this.env.LLM_MODEL,
-    fastModel: this.env.LLM_FAST_MODEL,
+    baseUrl: this.effectiveRuntimeConfig.LLM_BASE_URL,
+    apiKey: this.effectiveRuntimeConfig.LLM_API_KEY,
+    model: this.effectiveRuntimeConfig.LLM_MODEL,
+    fastModel: this.effectiveRuntimeConfig.LLM_FAST_MODEL,
   });
 
   private readonly masterExtension = createMasterExtension({
@@ -108,11 +116,15 @@ export class UserWorkspace extends DurableObject<Env> {
       syncSchedule: (userId) => this.syncSchedule(userId),
     },
     getToolRouter: () =>
-      createMeteredToolRouter(this.env, {
-        userId: this.requireUserId(),
-        topicId: null,
-        runId: null,
-      }),
+      createMeteredToolRouter(
+        this.env,
+        {
+          userId: this.requireUserId(),
+          topicId: null,
+          runId: null,
+        },
+        this.effectiveRuntimeConfig,
+      ),
   });
 
   private readonly topicExtension = createTopicExtension({
@@ -124,11 +136,15 @@ export class UserWorkspace extends DurableObject<Env> {
     },
     repo: this.topicService,
     getToolRouter: () =>
-      createMeteredToolRouter(this.env, {
-        userId: this.activeTopicRun?.userId ?? this.requireUserId(),
-        topicId: this.activeTopicRun?.topicId ?? null,
-        runId: this.activeTopicRun?.runId ?? null,
-      }),
+      createMeteredToolRouter(
+        this.env,
+        {
+          userId: this.activeTopicRun?.userId ?? this.requireUserId(),
+          topicId: this.activeTopicRun?.topicId ?? null,
+          runId: this.activeTopicRun?.runId ?? null,
+        },
+        this.effectiveRuntimeConfig,
+      ),
     onCheckCompleted: (result) => {
       this.lastCompletedTopicCheck = result;
     },
@@ -212,15 +228,26 @@ export class UserWorkspace extends DurableObject<Env> {
     return persisted;
   }
 
+  private async syncRuntimeConfig(): Promise<void> {
+    const resolved = await this.runtimeConfigService.getEffectiveConfig();
+    this.effectiveRuntimeConfig = resolved;
+    applyOpenAICompatibleConfig(this.modelsBundle, {
+      baseUrl: resolved.LLM_BASE_URL,
+      apiKey: resolved.LLM_API_KEY,
+      model: resolved.LLM_MODEL,
+      fastModel: resolved.LLM_FAST_MODEL,
+    });
+  }
+
   private async ensureMasterRootSession(): Promise<void> {
-    const { session, created } = await this.harness.root({
+    const { session } = await this.harness.root({
       agent: {
         extensions: [this.masterExtension],
         maxTurns: 10,
         ...(this.modelsBundle.defaultModelRef ? { model: this.modelsBundle.defaultModelRef } : {}),
       },
     });
-    if (!created && isPiModelConfigured(this.modelsBundle)) {
+    if (isPiModelConfigured(this.modelsBundle)) {
       await session.setModel(this.modelsBundle.defaultModel);
     }
   }
@@ -231,6 +258,7 @@ export class UserWorkspace extends DurableObject<Env> {
     llmConfigured: boolean;
   }> {
     if (userId) this.ensureOwnerUserId(userId);
+    await this.syncRuntimeConfig();
     const sessions = await this.harness.sessions.list();
     return {
       ok: true,
@@ -245,6 +273,7 @@ export class UserWorkspace extends DurableObject<Env> {
     llmConfigured: boolean;
   }> {
     this.ensureOwnerUserId(userId);
+    await this.syncRuntimeConfig();
     await this.ensureMasterRootSession();
     const entries = await this.harness.session().messages();
     const pendingProposals = await this.topicService.listPendingProposals(userId);
@@ -265,9 +294,10 @@ export class UserWorkspace extends DurableObject<Env> {
     requestId?: string,
   ): Promise<MasterChatResult> {
     this.ensureOwnerUserId(userId);
+    await this.syncRuntimeConfig();
     if (!isPiModelConfigured(this.modelsBundle)) {
       throw new Error(
-        "Platform LLM is not configured yet (set LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL).",
+        "Platform LLM is not configured yet (configure LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL in /admin or Worker env).",
       );
     }
 
@@ -363,9 +393,10 @@ export class UserWorkspace extends DurableObject<Env> {
    */
   async runTopicNow(userId: string, topicId: string): Promise<TopicRunSummaryResult> {
     this.ensureOwnerUserId(userId);
+    await this.syncRuntimeConfig();
     if (!isPiModelConfigured(this.modelsBundle)) {
       throw new Error(
-        "Platform LLM is not configured yet (set LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL).",
+        "Platform LLM is not configured yet (configure LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL in /admin or Worker env).",
       );
     }
 
@@ -540,6 +571,7 @@ export class UserWorkspace extends DurableObject<Env> {
 
   private async handleAgUiConnect(userId: string, request: Request): Promise<Response> {
     this.ensureOwnerUserId(userId);
+    await this.syncRuntimeConfig();
     await this.ensureMasterRootSession();
 
     const body = (await request.json().catch(() => ({}))) as AgUiRunPayload;
@@ -600,6 +632,7 @@ export class UserWorkspace extends DurableObject<Env> {
 
   private async handleAgUiRun(userId: string, request: Request): Promise<Response> {
     this.ensureOwnerUserId(userId);
+    await this.syncRuntimeConfig();
     const body = (await request.json().catch(() => ({}))) as AgUiRunPayload;
     const threadId = body.threadId || `user:${userId}`;
     const runId = body.runId || crypto.randomUUID();
@@ -612,7 +645,7 @@ export class UserWorkspace extends DurableObject<Env> {
       const errEvent = {
         type: EventType.RUN_ERROR,
         message:
-          "Platform LLM is not configured yet (set LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL).",
+          "Platform LLM is not configured yet (configure LLM_BASE_URL, LLM_API_KEY, and LLM_MODEL in /admin or Worker env).",
         code: "LLM_NOT_CONFIGURED",
       } as BaseEvent;
       return new Response(textEncoder.encode(eventEncoder.encodeSSE(errEvent)), {
@@ -807,6 +840,7 @@ export class UserWorkspace extends DurableObject<Env> {
    */
   async syncSchedule(userId: string): Promise<void> {
     this.ensureOwnerUserId(userId);
+    await this.syncRuntimeConfig();
     await this.ensureMasterRootSession();
 
     const pi = await this.harness.pi();

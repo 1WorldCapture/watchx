@@ -1,4 +1,9 @@
-import { createToolRouterFromEnv, type ToolRouter, type ToolUsageRecord } from "@watchx/tools";
+import {
+  createToolRouterFromEnv,
+  type ToolRouter,
+  type ToolsProviderEnv,
+  type ToolUsageRecord,
+} from "@watchx/tools";
 import { drizzle } from "drizzle-orm/d1";
 import { usageEvents } from "../db/schema.js";
 import type { Env } from "../env.js";
@@ -10,12 +15,13 @@ export interface ToolMeteringContext {
 }
 
 /**
- * Creates a tenant-scoped ToolRouter backed by the configured Search/Fetch providers
- * (TinyFish in Phase 1) with automatic persistence of every invocation into D1 `usage_events`.
+ * Creates a tenant-scoped ToolRouter backed by the configured Search/Fetch/Twitter providers
+ * with automatic persistence of every invocation into D1 `usage_events`.
  */
 export function createMeteredToolRouter(
   env: Env,
   context: ToolMeteringContext,
+  toolEnv?: ToolsProviderEnv,
 ): ToolRouter {
   const db = drizzle(env.DB);
 
@@ -38,13 +44,18 @@ export function createMeteredToolRouter(
     });
   };
 
+  const resolved = toolEnv ?? env;
+
   return createToolRouterFromEnv(
     {
-      SEARCH_PROVIDER: env.SEARCH_PROVIDER,
-      FETCH_PROVIDER: env.FETCH_PROVIDER,
-      TWITTER_PROVIDER: env.TWITTER_PROVIDER,
-      TINYFISH_API_KEY: env.TINYFISH_API_KEY,
-      FXTWITTER_BASE_URL: env.FXTWITTER_BASE_URL,
+      SEARCH_PROVIDER: resolved.SEARCH_PROVIDER,
+      FETCH_PROVIDER: resolved.FETCH_PROVIDER,
+      TWITTER_PROVIDER: resolved.TWITTER_PROVIDER,
+      TINYFISH_API_KEY: resolved.TINYFISH_API_KEY,
+      TINYFISH_SEARCH_BASE_URL: resolved.TINYFISH_SEARCH_BASE_URL,
+      TINYFISH_FETCH_BASE_URL: resolved.TINYFISH_FETCH_BASE_URL,
+      FXTWITTER_BASE_URL: resolved.FXTWITTER_BASE_URL,
+      FXTWITTER_USER_AGENT: resolved.FXTWITTER_USER_AGENT,
     },
     { onUsage },
   );

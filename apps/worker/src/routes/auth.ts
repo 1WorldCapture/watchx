@@ -10,7 +10,7 @@ import { deleteCookie, setCookie } from "hono/cookie";
 import { authSessions, users } from "../db/schema.js";
 import type { AppVariables, Env } from "../env.js";
 import { generateOpaqueToken, hashPassword, sha256Hex, verifyPassword } from "../auth/crypto.js";
-import { isAdminEmail, requireAuth, SESSION_COOKIE_NAME } from "../auth/middleware.js";
+import { isAdminEmailAsync, requireAuth, SESSION_COOKIE_NAME } from "../auth/middleware.js";
 import { D1RegistrationService } from "../services/registration-service.js";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
@@ -79,8 +79,9 @@ authRoutes.post("/register", async (c) => {
 
   // Admins can always register; everyone else needs an invite unless registration is open.
   const registration = new D1RegistrationService(c.env.DB);
+  const adminAccount = await isAdminEmailAsync(c.env, parsed.data.email);
   let inviteId: string | null = null;
-  if (!isAdminEmail(c.env, parsed.data.email) && (await registration.getMode()) !== "open") {
+  if (!adminAccount && (await registration.getMode()) !== "open") {
     if (!parsed.data.inviteCode) {
       return c.json({ error: "Registration requires an invite", code: "invite_required" }, 403);
     }
@@ -133,7 +134,7 @@ authRoutes.post("/register", async (c) => {
         email: parsed.data.email,
         displayName,
         createdAt: nowIso,
-        isAdmin: isAdminEmail(c.env, parsed.data.email),
+        isAdmin: adminAccount,
       },
     },
     201,
@@ -174,7 +175,7 @@ authRoutes.post("/login", async (c) => {
       email: user.email,
       displayName: user.displayName,
       createdAt: user.createdAt,
-      isAdmin: isAdminEmail(c.env, user.email),
+      isAdmin: await isAdminEmailAsync(c.env, user.email),
     },
   });
 });

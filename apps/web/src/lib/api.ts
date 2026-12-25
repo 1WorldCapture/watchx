@@ -1,11 +1,15 @@
 import type {
   ProposalActionType,
   RegistrationMode,
+  RuntimeConfigResponse,
+  TestLlmConfigRequest,
+  TestLlmConfigResponse,
   TopicPortfolioItem,
   TopicProposalPayload,
   TopicSpec,
   TopicStatus,
   UpdateImportance,
+  UpdateRuntimeConfigRequest,
   UpdateSource,
   UserProfile,
 } from "@watchx/shared";
@@ -179,6 +183,28 @@ export async function updateRegistrationMode(registrationMode: RegistrationMode)
     body: JSON.stringify({ registrationMode }),
   });
   return data.registrationMode;
+}
+
+export async function fetchRuntimeConfig(): Promise<RuntimeConfigResponse> {
+  return apiJson<RuntimeConfigResponse>("/api/admin/runtime-config");
+}
+
+export async function updateRuntimeConfig(
+  patch: UpdateRuntimeConfigRequest,
+): Promise<RuntimeConfigResponse> {
+  return apiJson<RuntimeConfigResponse>("/api/admin/runtime-config", {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function testLlmConfig(
+  input: TestLlmConfigRequest = {},
+): Promise<TestLlmConfigResponse> {
+  return apiJson<TestLlmConfigResponse>("/api/admin/runtime-config/test-llm", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }
 
 export async function fetchInvites(): Promise<InviteItem[]> {

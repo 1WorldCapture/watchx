@@ -12,7 +12,10 @@ export interface Env {
   FETCH_PROVIDER?: string;
   TWITTER_PROVIDER?: string;
   TINYFISH_API_KEY?: string;
+  TINYFISH_SEARCH_BASE_URL?: string;
+  TINYFISH_FETCH_BASE_URL?: string;
   FXTWITTER_BASE_URL?: string;
+  FXTWITTER_USER_AGENT?: string;
   SESSION_SECRET?: string;
   COOKIE_SECURE?: string;
   /** Comma-separated emails that get the admin console and can always register. */

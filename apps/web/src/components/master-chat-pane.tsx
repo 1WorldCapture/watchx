@@ -240,7 +240,7 @@ export function MasterChatPane({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <span className="font-semibold">平台模型密钥未配置，主助手暂时无法回复。</span>
-            在 Worker 环境变量中配置{" "}
+            在管理后台（<code className="rounded-[4px] bg-white/60 px-1 font-mono text-caption">/admin</code>）或 Worker 环境变量中配置{" "}
             <code className="rounded-[4px] bg-white/60 px-1 font-mono text-caption">LLM_BASE_URL</code>、
             <code className="rounded-[4px] bg-white/60 px-1 font-mono text-caption">LLM_API_KEY</code> 和{" "}
             <code className="rounded-[4px] bg-white/60 px-1 font-mono text-caption">LLM_MODEL</code> 后即可对话。

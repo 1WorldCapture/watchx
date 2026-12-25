@@ -4,15 +4,23 @@ import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { authSessions, users } from "../db/schema.js";
 import type { AppVariables, Env } from "../env.js";
+import { D1RuntimeConfigService, parseAdminEmailList } from "../services/runtime-config-service.js";
 import { sha256Hex } from "./crypto.js";
 
 export const SESSION_COOKIE_NAME = "watchx_session";
 
 export function isAdminEmail(env: Env, email: string): boolean {
   const target = email.trim().toLowerCase();
-  return (env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .some((entry) => entry.trim().toLowerCase() === target);
+  return parseAdminEmailList(env.ADMIN_EMAILS).includes(target);
+}
+
+/**
+ * Checks admin status against effective runtime config (D1 override > Worker env `ADMIN_EMAILS`).
+ */
+export async function isAdminEmailAsync(env: Env, email: string): Promise<boolean> {
+  const target = email.trim().toLowerCase();
+  const admins = await new D1RuntimeConfigService(env).getEffectiveAdminEmails();
+  return admins.includes(target);
 }
 
 /**
@@ -50,13 +58,14 @@ export const requireAuth = createMiddleware<{
     return c.json({ error: "Unauthorized" }, 401);
   }
 
+  const isAdmin = await isAdminEmailAsync(c.env, match.email);
   c.set("sessionId", match.sessionId);
   c.set("user", {
     id: match.userId,
     email: match.email,
     displayName: match.displayName,
     createdAt: match.createdAt,
-    isAdmin: isAdminEmail(c.env, match.email),
+    isAdmin,
   });
 
   await next();
