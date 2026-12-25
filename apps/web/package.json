@@ -14,7 +14,7 @@
     "deploy:dev": "opennextjs-cloudflare deploy --env dev",
     "deploy:prod": "opennextjs-cloudflare deploy --env production",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"No web unit tests yet\""
+    "test": "vitest run"
   },
   "dependencies": {
     "@ag-ui/client": "1.0.8",
@@ -22,6 +22,7 @@
     "@copilotkit/react-core": "1.93.1",
     "@copilotkit/react-ui": "1.93.1",
     "@opennextjs/cloudflare": "1.21.2",
+    "@tanstack/react-query": "^5.108.9",
     "@watchx/shared": "workspace:*",
     "lucide-react": "^0.553.0",
     "next": "15.5.31",
@@ -31,11 +32,15 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
     "@tailwindcss/postcss": "^4.1.17",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^22.19.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "jsdom": "^26.1.0",
     "tailwindcss": "^4.1.17",
     "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
     "wrangler": "4.177.0"
   }
 }

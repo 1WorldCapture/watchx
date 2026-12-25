@@ -77,5 +77,5 @@ WatchX defines two isolated Cloudflare environments in `apps/worker/wrangler.jso
 ## Scripts
 
 - `pnpm typecheck` — TypeScript check across all workspace packages
-- `pnpm test` — Vitest unit tests (`shared`, `tools`, `agent-runtime`, `worker`)
+- `pnpm test` — Vitest unit and component tests (`shared`, `tools`, `agent-runtime`, `worker`, `web`)
 - `pnpm build` — Production build across all packages

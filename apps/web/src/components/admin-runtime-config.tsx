@@ -21,7 +21,7 @@ import {
   RotateCcw,
   Save,
 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { formatRelativeTime, testLlmConfig, updateRuntimeConfig } from "@/lib/api";
 import { Badge, Button, type Tone } from "./ui";
 
@@ -134,7 +134,8 @@ export function AdminRuntimeConfigSection({
   onToast,
   onError,
 }: AdminRuntimeConfigSectionProps) {
-  const [drafts, setDrafts] = useState<Record<RuntimeConfigKey, string>>(() => buildDrafts(config));
+  const [edits, setEdits] = useState<Partial<Record<RuntimeConfigKey, string>>>({});
+  const drafts = { ...buildDrafts(config), ...edits };
   const [revealedSecrets, setRevealedSecrets] = useState<Partial<Record<RuntimeConfigKey, boolean>>>({});
   const [showAdvancedTools, setShowAdvancedTools] = useState(() =>
     Boolean(
@@ -149,12 +150,10 @@ export function AdminRuntimeConfigSection({
   const [testingLlm, setTestingLlm] = useState(false);
   const [testResult, setTestResult] = useState<TestLlmConfigResponse | null>(null);
 
-  useEffect(() => {
-    setDrafts(buildDrafts(config));
-  }, [config]);
+  const busy = saving || testingLlm || resettingKey !== null;
 
   const setFieldDraft = (key: RuntimeConfigKey, value: string) => {
-    setDrafts((prev) => ({ ...prev, [key]: value }));
+    setEdits((prev) => ({ ...prev, [key]: value }));
     if (key === "LLM_BASE_URL" || key === "LLM_API_KEY" || key === "LLM_MODEL") {
       setTestResult(null);
     }
@@ -187,12 +186,13 @@ export function AdminRuntimeConfigSection({
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
-    if (dirtyKeys.length === 0 || saving) return;
+    if (dirtyKeys.length === 0 || busy) return;
     setSaving(true);
     onError(null);
     try {
       const next = await updateRuntimeConfig(pendingPatch);
       onUpdated(next);
+      setEdits({});
       setRevealedSecrets({});
       onToast(`已保存 ${dirtyKeys.length} 项运行配置，立即生效`);
     } catch (err) {
@@ -203,12 +203,18 @@ export function AdminRuntimeConfigSection({
   }
 
   async function handleResetOverride(key: RuntimeConfigKey) {
-    if (resettingKey) return;
+    if (busy) return;
     setResettingKey(key);
     onError(null);
     try {
       const next = await updateRuntimeConfig({ [key]: null });
       onUpdated(next);
+      setEdits((prev) => {
+        const remaining = { ...prev };
+        delete remaining[key];
+        return remaining;
+      });
+      setRevealedSecrets({});
       setTestResult(null);
       onToast(`已清除 ${key} 运行覆盖`);
     } catch (err) {
@@ -219,7 +225,7 @@ export function AdminRuntimeConfigSection({
   }
 
   async function handleTestLlm() {
-    if (testingLlm) return;
+    if (busy) return;
     setTestingLlm(true);
     setTestResult(null);
     onError(null);
@@ -345,7 +351,7 @@ export function AdminRuntimeConfigSection({
   }
 
   return (
-    <section className="rounded-card border border-line bg-surface shadow-card">
+    <fieldset disabled={busy} className="min-w-0 rounded-card border border-line bg-surface shadow-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2">
           <KeyRound className="h-4 w-4 text-fg-3" />
@@ -514,7 +520,7 @@ export function AdminRuntimeConfigSection({
                 size="sm"
                 disabled={saving}
                 onClick={() => {
-                  setDrafts(buildDrafts(config));
+                  setEdits({});
                   setRevealedSecrets({});
                   setTestResult(null);
                 }}
@@ -533,6 +539,6 @@ export function AdminRuntimeConfigSection({
           </div>
         </div>
       </form>
-    </section>
+    </fieldset>
   );
 }

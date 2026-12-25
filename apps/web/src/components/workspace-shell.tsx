@@ -1,13 +1,10 @@
 "use client";
 
-import { CopilotKitProvider, type Message as AgUiMessage } from "@copilotkit/react-core/v2";
-import type { TopicPortfolioItem, TopicStatus, UserProfile } from "@watchx/shared";
+import type { TopicStatus, UserProfile } from "@watchx/shared";
 import {
   Activity,
-  Check,
   ChevronLeft,
   Layers,
-  Loader2,
   LogOut,
   MessageSquare,
   PanelRight,
@@ -15,258 +12,91 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import {
-  confirmTopicProposal,
-  fetchChatHistory,
-  fetchCurrentUser,
-  fetchFeedUpdates,
-  fetchTopicDetail,
-  fetchTopics,
-  fetchUsageSummary,
-  formatCadence,
-  formatRelativeTime,
-  logoutUser,
-  markUpdateAsRead,
-  rejectTopicProposal,
-  type FeedUpdateItem,
-  type TopicDetailResponse,
-  type TopicProposalItem,
-  triggerTopicRun,
-  updateTopicStatus,
-  type UsageSummary,
-} from "@/lib/api";
-import { AuthGate } from "./auth-gate";
-import { MasterChatPane } from "./master-chat-pane";
+import dynamic from "next/dynamic";
+import { useCallback, useState } from "react";
+import { formatCadence, formatRelativeTime, logoutUser } from "@/lib/api";
+import { SessionGate } from "./session-gate";
+import { useToast } from "./toast";
 import { TopicInspector } from "./topic-inspector";
 import { Button, CountBadge, StatusDot, TOPIC_STATUS, TopicStatusBadge } from "./ui";
 import { UpdatesFeed } from "./updates-feed";
+import { useWorkspaceData } from "./use-workspace-data";
 
-type ActiveView = "chat" | "topics" | "feed";
+type View = { page: "chat" | "feed" } | { page: "topics"; topicId?: string };
 
-/**
- * PiHarness stores the full conversation durably inside the user's Durable Object,
- * so each AG-UI run only needs the newest user message.
- */
-function latestUserMessageFilter(messages: AgUiMessage[]): AgUiMessage[] {
-  return messages.length > 0 ? messages.slice(-1) : messages;
-}
+const MasterChatPane = dynamic(() => import("./master-chat-pane").then((module) => module.MasterChatPane), {
+  loading: () => <p role="status" className="text-body-sm text-fg-3">正在加载主助手…</p>,
+});
 
 export function WorkspaceShell() {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  return <SessionGate>{(user, onLoggedOut) => <Workspace user={user} onLoggedOut={onLoggedOut} />}</SessionGate>;
+}
 
-  const [topics, setTopics] = useState<TopicPortfolioItem[]>([]);
-  const [updates, setUpdates] = useState<FeedUpdateItem[]>([]);
-  const [usage, setUsage] = useState<UsageSummary | null>(null);
-
-  const [pendingProposals, setPendingProposals] = useState<TopicProposalItem[]>([]);
-  const [llmConfigured, setLlmConfigured] = useState(true);
-
-  const [activeView, setActiveView] = useState<ActiveView>("chat");
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const [topicDetail, setTopicDetail] = useState<TopicDetailResponse | null>(null);
-  const [loadingTopicDetail, setLoadingTopicDetail] = useState(false);
-
+function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () => void }) {
+  const [view, setView] = useState<View>({ page: "chat" });
+  const activeView = view.page;
+  const selectedTopicId = view.page === "topics" ? view.topicId ?? null : null;
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 4_000);
-  }, []);
-
-  const loadSelectedTopicDetail = useCallback(async (topicId: string, silent = false) => {
-    if (!silent) setLoadingTopicDetail(true);
-    try {
-      const detail = await fetchTopicDetail(topicId);
-      setTopicDetail(detail);
-    } catch {
-      if (!silent) setTopicDetail(null);
-    } finally {
-      if (!silent) setLoadingTopicDetail(false);
-    }
-  }, []);
-
-  const loadWorkspaceData = useCallback(async (silent = false) => {
-    if (!silent) setRefreshing(true);
-    try {
-      const [topicsData, updatesData, usageData, chatData] = await Promise.all([
-        fetchTopics().catch(() => [] as TopicPortfolioItem[]),
-        fetchFeedUpdates().catch(() => [] as FeedUpdateItem[]),
-        fetchUsageSummary().catch(() => null),
-        fetchChatHistory().catch(() => null),
-      ]);
-
-      setTopics(topicsData);
-      setUpdates(updatesData);
-      setUsage(usageData);
-
-      if (chatData) {
-        setPendingProposals(chatData.pendingProposals);
-        setLlmConfigured(chatData.llmConfigured);
-      }
-    } finally {
-      if (!silent) setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function bootstrap() {
-      try {
-        const currentUser = await fetchCurrentUser();
-        if (!cancelled && currentUser) {
-          setUser(currentUser);
-          await loadWorkspaceData();
-        }
-      } finally {
-        if (!cancelled) setAuthLoading(false);
-      }
-    }
-    void bootstrap();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadWorkspaceData]);
-
-  useEffect(() => {
-    if (!selectedTopicId) {
-      setTopicDetail(null);
-      return;
-    }
-    void loadSelectedTopicDetail(selectedTopicId);
-  }, [selectedTopicId, loadSelectedTopicDetail]);
-
-  // Auto-poll every 3s while the selected Topic has an active running/queued background check
-  const hasActiveTopicRun = Boolean(
-    topicDetail?.runs.some((r) => r.status === "running" || r.status === "queued"),
-  );
-  useEffect(() => {
-    if (!selectedTopicId || !hasActiveTopicRun) return;
-    const timer = setInterval(() => {
-      void loadSelectedTopicDetail(selectedTopicId, true);
-      void loadWorkspaceData(true);
-    }, 3_000);
-    return () => clearInterval(timer);
-  }, [selectedTopicId, hasActiveTopicRun, loadSelectedTopicDetail, loadWorkspaceData]);
-
-  const handleSyncProposals = useCallback(
-    (proposals: TopicProposalItem[], configured?: boolean) => {
-      setPendingProposals(proposals);
-      if (typeof configured === "boolean") {
-        setLlmConfigured(configured);
-      }
-    },
-    [],
-  );
-
-  const handleMasterRunFinished = useCallback(() => {
-    void Promise.all([
-      fetchTopics().then(setTopics).catch(() => undefined),
-      fetchUsageSummary().then(setUsage).catch(() => undefined),
-    ]);
-  }, []);
+  const { toast, showToast } = useToast();
+  const {
+    topics, topicsReady, updates, feedReady, usage, pendingProposals, llmConfigured,
+    topicDetail, loadingTopicDetail, refreshing, failed, refresh, syncProposals,
+    onRunFinished, confirmProposal, rejectProposal, runTopic, changeStatus, markRead,
+  } = useWorkspaceData(selectedTopicId);
 
   async function handleLogout() {
-    await logoutUser();
-    setUser(null);
-    setTopics([]);
-    setUpdates([]);
-    setUsage(null);
-    setPendingProposals([]);
-    setSelectedTopicId(null);
-    setTopicDetail(null);
+    try {
+      await logoutUser();
+      onLoggedOut();
+    } catch {
+      showToast("退出登录失败，请重试", true);
+    }
   }
 
   const handleConfirmProposal = useCallback(
     async (proposalId: string, runNow: boolean) => {
-      const result = await confirmTopicProposal(proposalId, { runNow });
-      setPendingProposals((prev) => prev.filter((p) => p.id !== proposalId));
-      await loadWorkspaceData();
-
-      if (result.affectedTopicIds[0]) {
-        setSelectedTopicId(result.affectedTopicIds[0]);
-        setActiveView("topics");
-      }
+      const result = await confirmProposal(proposalId, runNow);
+      const topicId = result.affectedTopicIds[0];
+      if (topicId) setView({ page: "topics", topicId });
 
       const runNote = result.initialRun ? ` · 首次巡检：${result.initialRun.summary}` : "";
       showToast(`${result.summary}${runNote}`);
     },
-    [loadWorkspaceData, showToast],
+    [confirmProposal, showToast],
   );
 
   const handleRejectProposal = useCallback(
     async (proposalId: string) => {
-      await rejectTopicProposal(proposalId);
-      setPendingProposals((prev) => prev.filter((p) => p.id !== proposalId));
+      await rejectProposal(proposalId);
       showToast("已取消这条提案");
     },
-    [showToast],
+    [rejectProposal, showToast],
   );
-
-  async function handleTriggerTopicRun(topicId: string): Promise<string> {
-    const res = await triggerTopicRun(topicId);
-    await Promise.all([
-      loadWorkspaceData(),
-      loadSelectedTopicDetail(topicId),
-    ]);
-    return res.summary;
-  }
 
   async function handleChangeTopicStatus(
     topicId: string,
     status: Extract<TopicStatus, "active" | "paused" | "archived">,
   ) {
-    await updateTopicStatus(topicId, status);
-    await Promise.all([
-      loadWorkspaceData(),
-      loadSelectedTopicDetail(topicId),
-    ]);
+    try {
+      await changeStatus(topicId, status);
+    } catch {
+      showToast("更新主题状态失败，请重试", true);
+      return;
+    }
     const label = status === "active" ? "已恢复巡检" : status === "paused" ? "已暂停巡检" : "已归档，后台巡检已停止";
     showToast(label);
   }
 
   async function handleMarkRead(updateId: string) {
-    await markUpdateAsRead(updateId);
-    setUpdates((prev) => prev.map((u) => (u.id === updateId ? { ...u, isRead: true } : u)));
-    setTopicDetail((prev) =>
-      prev
-        ? {
-            ...prev,
-            updates: prev.updates.map((u) => (u.id === updateId ? { ...u, isRead: true } : u)),
-          }
-        : prev,
-    );
-    const topicsData = await fetchTopics().catch(() => topics);
-    setTopics(topicsData);
+    try {
+      await markRead(updateId);
+    } catch {
+      showToast("标为已读失败，请重试", true);
+    }
   }
 
-  if (authLoading) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center gap-2 bg-canvas text-body-sm text-fg-3">
-        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-        正在打开 WatchX 工作台…
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <AuthGate
-        onAuthenticated={(u) => {
-          setUser(u);
-          void loadWorkspaceData();
-        }}
-      />
-    );
-  }
-
-  const selectedTopic = topics.find((t) => t.id === selectedTopicId) ?? null;
-  const totalUnread = updates.filter((u) => !u.isRead).length;
+  const selectedTopic = topics.find((t) => t.id === selectedTopicId) ?? topicDetail?.topic ?? null;
+  const totalUnread = topics.reduce((sum, topic) => sum + topic.unreadCount, 0);
   const displayedUpdates = selectedTopic
     ? (topicDetail?.updates ?? updates.filter((u) => u.topicId === selectedTopic.id))
     : updates;
@@ -308,12 +138,9 @@ export function WorkspaceShell() {
       <div className="space-y-0.5 px-2.5">
         <button
           type="button"
-          aria-current={activeView === "chat" && !selectedTopicId ? "page" : undefined}
-          onClick={() => {
-            setSelectedTopicId(null);
-            setActiveView("chat");
-          }}
-          className={navItemClass(activeView === "chat" && !selectedTopicId)}
+          aria-current={activeView === "chat" ? "page" : undefined}
+          onClick={() => setView({ page: "chat" })}
+          className={navItemClass(activeView === "chat")}
         >
           <MessageSquare className="h-4 w-4" />
           <span>主助手对话</span>
@@ -326,12 +153,9 @@ export function WorkspaceShell() {
 
         <button
           type="button"
-          aria-current={activeView === "feed" && !selectedTopicId ? "page" : undefined}
-          onClick={() => {
-            setSelectedTopicId(null);
-            setActiveView("feed");
-          }}
-          className={navItemClass(activeView === "feed" && !selectedTopicId)}
+          aria-current={activeView === "feed" ? "page" : undefined}
+          onClick={() => setView({ page: "feed" })}
+          className={navItemClass(activeView === "feed")}
         >
           <Activity className="h-4 w-4" />
           <span>最新动态</span>
@@ -343,10 +167,10 @@ export function WorkspaceShell() {
         </button>
       </div>
 
-      <div className="px-5 pt-4 pb-1 text-caption font-medium text-fg-3">关注主题 · {topics.length}</div>
+      <div className="px-5 pt-4 pb-1 text-caption font-medium text-fg-3">关注主题 · {topicsReady ? topics.length : "…"}</div>
 
       <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-4">
-        {topics.length === 0 ? (
+        {topicsReady && topics.length === 0 ? (
           <div className="mx-2.5 mt-1 rounded-card border border-dashed border-line-strong p-3 text-body-sm text-fg-2">
             还没有关注主题。在主助手对话里告诉我你想持续关注的人、公司或事件。
           </div>
@@ -359,10 +183,7 @@ export function WorkspaceShell() {
                 key={topic.id}
                 type="button"
                 aria-current={current ? "page" : undefined}
-                onClick={() => {
-                  setSelectedTopicId(topic.id);
-                  setActiveView("topics");
-                }}
+                onClick={() => setView({ page: "topics", topicId: topic.id })}
                 className={`grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 rounded-control px-2.5 py-2 text-left transition-colors duration-[120ms] ${
                   current ? "bg-muted" : "hover:bg-subtle"
                 }`}
@@ -397,16 +218,10 @@ export function WorkspaceShell() {
     </div>
   );
 
-  const showingChat = activeView === "chat" && !selectedTopic;
+  const showingChat = activeView === "chat";
 
   return (
-    <CopilotKitProvider
-      runtimeUrl="/api/copilotkit"
-      agentId="watchx_master"
-      credentials="include"
-      messageFilter={latestUserMessageFilter}
-      enableInspector={false}
-    >
+    <>
       <div className="flex h-dvh w-full overflow-hidden bg-canvas">
         {/* Desktop (>=1024px) & Tablet (>=768px) Left Navigation / Topics Column */}
         <aside className="hidden w-[280px] shrink-0 border-r border-line bg-surface md:block">
@@ -421,7 +236,7 @@ export function WorkspaceShell() {
                 <Button
                   variant="icon"
                   size="sm"
-                  onClick={() => setSelectedTopicId(null)}
+                  onClick={() => setView({ page: "topics" })}
                   className="md:hidden"
                   aria-label="返回主题列表"
                 >
@@ -454,10 +269,7 @@ export function WorkspaceShell() {
                 variant="icon"
                 size="sm"
                 disabled={refreshing}
-                onClick={() => {
-                  void loadWorkspaceData();
-                  if (selectedTopicId) void loadSelectedTopicDetail(selectedTopicId);
-                }}
+                onClick={() => void refresh()}
                 title="刷新"
                 aria-label="刷新"
                 className="disabled:bg-transparent"
@@ -472,6 +284,12 @@ export function WorkspaceShell() {
             </div>
           </header>
 
+          {failed && (
+            <div role="alert" className="bg-warning-bg px-4 py-2 text-body-sm text-warning-fg">
+              部分数据加载失败，已显示的内容可能不是最新。请点击右上角刷新重试。
+            </div>
+          )}
+
           {/* Master Chat Pane stays mounted so active AG-UI streams persist across tab switches */}
           <div className={showingChat ? "min-h-0 flex-1 overflow-hidden p-3 sm:p-5" : "hidden"}>
             <MasterChatPane
@@ -479,8 +297,8 @@ export function WorkspaceShell() {
               displayName={user.displayName}
               pendingProposals={pendingProposals}
               llmConfigured={llmConfigured}
-              onSyncProposals={handleSyncProposals}
-              onRunFinished={handleMasterRunFinished}
+              onSyncProposals={syncProposals}
+              onRunFinished={onRunFinished}
               onConfirmProposal={handleConfirmProposal}
               onRejectProposal={handleRejectProposal}
             />
@@ -490,7 +308,7 @@ export function WorkspaceShell() {
             <div className="min-h-0 flex-1 overflow-y-auto bg-canvas p-3 sm:p-5">
               {activeView === "topics" && !selectedTopic ? (
                 <div className="mx-auto max-w-[680px] space-y-2">
-                  {topics.length === 0 ? (
+                  {topicsReady && topics.length === 0 ? (
                     <div className="rounded-card border border-dashed border-line-strong bg-surface p-8 text-center text-body-sm text-fg-2">
                       还没有关注主题，去「对话」告诉主助手你想追踪的内容。
                     </div>
@@ -499,7 +317,7 @@ export function WorkspaceShell() {
                       <button
                         key={topic.id}
                         type="button"
-                        onClick={() => setSelectedTopicId(topic.id)}
+                        onClick={() => setView({ page: "topics", topicId: topic.id })}
                         className="w-full rounded-card border border-line bg-surface p-4 text-left transition-colors duration-[120ms] hover:border-line-strong"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -520,12 +338,13 @@ export function WorkspaceShell() {
                     ))
                   )}
                 </div>
-              ) : (
+              ) : (selectedTopic || feedReady) && (
                 <UpdatesFeed
+                  key={selectedTopicId}
                   updates={displayedUpdates}
                   selectedTopic={selectedTopic}
                   onMarkRead={handleMarkRead}
-                  onTriggerRun={handleTriggerTopicRun}
+                  onTriggerRun={runTopic}
                   onToggleStatus={handleChangeTopicStatus}
                 />
               )}
@@ -565,17 +384,6 @@ export function WorkspaceShell() {
           </div>
         )}
 
-        {/* Toast confirms the action that just finished; ink background regardless of outcome */}
-        {toast && (
-          <div
-            role="status"
-            className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[min(420px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-control bg-ink py-2.5 pr-3 pl-3.5 text-body-sm text-white shadow-popover md:bottom-6"
-          >
-            <Check className="h-3.5 w-3.5 shrink-0" />
-            <span>{toast}</span>
-          </div>
-        )}
-
         {/* Mobile (<768px) Bottom Tab Navigation */}
         <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
           {(
@@ -585,16 +393,13 @@ export function WorkspaceShell() {
               { key: "feed", label: "动态", Icon: Activity, pip: totalUnread > 0 ? "bg-signal-500" : null },
             ] as const
           ).map(({ key, label, Icon, pip }) => {
-            const current = key === "topics" ? activeView === "topics" || Boolean(selectedTopicId) : activeView === key && !selectedTopicId;
+            const current = activeView === key;
             return (
               <button
                 key={key}
                 type="button"
                 aria-current={current ? "page" : undefined}
-                onClick={() => {
-                  setSelectedTopicId(null);
-                  setActiveView(key);
-                }}
+                onClick={() => setView({ page: key })}
                 className={`relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-[14px] font-medium ${
                   current ? "text-fg" : "text-fg-3"
                 }`}
@@ -609,6 +414,7 @@ export function WorkspaceShell() {
           })}
         </nav>
       </div>
-    </CopilotKitProvider>
+      {toast}
+    </>
   );
 }
