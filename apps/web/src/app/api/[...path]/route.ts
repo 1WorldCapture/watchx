@@ -38,7 +38,8 @@ async function proxyToWorker(request: NextRequest): Promise<Response> {
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   const body = hasBody ? await request.arrayBuffer() : undefined;
 
-  const serviceBinding = await resolveServiceBinding();
+  const localWorkerOrigin = process.env.WATCHX_WORKER_URL;
+  const serviceBinding = localWorkerOrigin ? null : await resolveServiceBinding();
   let upstreamResponse: Response;
 
   if (serviceBinding) {
@@ -51,7 +52,7 @@ async function proxyToWorker(request: NextRequest): Promise<Response> {
       }),
     );
   } else {
-    const workerOrigin = process.env.WATCHX_WORKER_URL ?? "http://127.0.0.1:8787";
+    const workerOrigin = localWorkerOrigin ?? "http://127.0.0.1:8787";
     const targetUrl = new URL(pathWithQuery, workerOrigin);
     upstreamResponse = await fetch(targetUrl.toString(), {
       method: request.method,

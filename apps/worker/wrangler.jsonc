@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "watchx-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "260cb3b6-fa95-4a32-aa2e-ccc2cdb338ca",
       "migrations_dir": "migrations"
     }
   ],
@@ -31,6 +31,8 @@
     }
   ],
   "vars": {
+    "LLM_BASE_URL": "https://api.fireworks.ai/inference/v1",
+    "LLM_MODEL": "deepseek-v4p1-flash-1214-ultrafast",
     "SEARCH_PROVIDER": "tinyfish",
     "FETCH_PROVIDER": "tinyfish",
     "COOKIE_SECURE": "true"

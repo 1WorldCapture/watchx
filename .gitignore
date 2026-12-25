@@ -8,6 +8,7 @@ dist/
 .open-next/
 .wrangler/
 out/
+*.tsbuildinfo
 
 # Environment & local secrets
 .env

@@ -54,9 +54,9 @@ pnpm dev:web      # http://127.0.0.1:3000
    ```
 3. Deploy the Worker backend first (so the `WATCHX_API` Service Binding exists), then build & deploy Next.js Web:
    ```bash
-   pnpm --filter @watchx/worker deploy
+   pnpm --filter @watchx/worker run deploy
    pnpm --filter @watchx/web build:cf
-   pnpm --filter @watchx/web deploy
+   pnpm --filter @watchx/web run deploy
    ```
 
 ## Scripts
