@@ -70,6 +70,10 @@ function parseTopicState(row: typeof topicStates.$inferSelect | undefined): Topi
   });
 }
 
+// Drizzle renders a bare column as "id" in single-table selects, which inside this
+// subquery would resolve to updates.id, so the outer topics table must be named explicitly.
+const unreadCountSql = sql<number>`coalesce((select count(*) from updates u where u.topic_id = ${topics}.${topics.id} and u.is_read = 0), 0)`;
+
 export class D1TopicService implements TopicRepositoryPort {
   private readonly db: ReturnType<typeof drizzle>;
 
@@ -89,7 +93,7 @@ export class D1TopicService implements TopicRepositoryPort {
         lastRunAt: topics.lastRunAt,
         nextRunAt: topics.nextRunAt,
         updatedAt: topics.updatedAt,
-        unreadCount: sql<number>`coalesce((select count(*) from updates u where u.topic_id = ${topics.id} and u.is_read = 0), 0)`,
+        unreadCount: unreadCountSql,
       })
       .from(topics)
       .where(eq(topics.userId, userId))
@@ -150,7 +154,7 @@ export class D1TopicService implements TopicRepositoryPort {
         lastRunAt: topics.lastRunAt,
         nextRunAt: topics.nextRunAt,
         updatedAt: topics.updatedAt,
-        unreadCount: sql<number>`coalesce((select count(*) from updates u where u.topic_id = ${topics.id} and u.is_read = 0), 0)`,
+        unreadCount: unreadCountSql,
       })
       .from(topics)
       .where(and(eq(topics.id, topicId), eq(topics.userId, userId)))
