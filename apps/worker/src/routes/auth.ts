@@ -1,4 +1,8 @@
-import { LoginRequestSchema, RegisterRequestSchema } from "@watchx/shared";
+import {
+  LoginRequestSchema,
+  RegisterRequestSchema,
+  WaitlistJoinRequestSchema,
+} from "@watchx/shared";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
@@ -6,7 +10,8 @@ import { deleteCookie, setCookie } from "hono/cookie";
 import { authSessions, users } from "../db/schema.js";
 import type { AppVariables, Env } from "../env.js";
 import { generateOpaqueToken, hashPassword, sha256Hex, verifyPassword } from "../auth/crypto.js";
-import { requireAuth, SESSION_COOKIE_NAME } from "../auth/middleware.js";
+import { isAdminEmail, requireAuth, SESSION_COOKIE_NAME } from "../auth/middleware.js";
+import { D1RegistrationService } from "../services/registration-service.js";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 
@@ -38,6 +43,22 @@ async function createSessionCookie(
 
 export const authRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
+authRoutes.get("/registration", async (c) => {
+  const mode = await new D1RegistrationService(c.env.DB).getMode();
+  return c.json({ mode });
+});
+
+/** Always answers ok, so the form does not reveal which emails are already listed or registered. */
+authRoutes.post("/waitlist", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = WaitlistJoinRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid input", details: parsed.error.flatten() }, 400);
+  }
+  await new D1RegistrationService(c.env.DB).joinWaitlist(parsed.data.email, parsed.data.note);
+  return c.json({ ok: true });
+});
+
 authRoutes.post("/register", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RegisterRequestSchema.safeParse(body);
@@ -56,6 +77,24 @@ authRoutes.post("/register", async (c) => {
     return c.json({ error: "An account with this email already exists" }, 409);
   }
 
+  // Admins can always register; everyone else needs an invite unless registration is open.
+  const registration = new D1RegistrationService(c.env.DB);
+  let inviteId: string | null = null;
+  if (!isAdminEmail(c.env, parsed.data.email) && (await registration.getMode()) !== "open") {
+    if (!parsed.data.inviteCode) {
+      return c.json({ error: "Registration requires an invite", code: "invite_required" }, 403);
+    }
+    const invite = await registration.checkInvite(parsed.data.inviteCode, parsed.data.email);
+    if (!invite.ok) {
+      const error =
+        invite.reason === "invite_email_mismatch"
+          ? "This invite was issued for a different email"
+          : "This invite is invalid or has already been used";
+      return c.json({ error, code: invite.reason }, 403);
+    }
+    inviteId = invite.inviteId;
+  }
+
   const nowIso = new Date().toISOString();
   const userId = crypto.randomUUID();
   const displayName =
@@ -69,6 +108,14 @@ authRoutes.post("/register", async (c) => {
     displayName,
     createdAt: nowIso,
   });
+
+  if (inviteId && !(await registration.claimInvite(inviteId, userId))) {
+    await db.delete(users).where(eq(users.id, userId));
+    return c.json(
+      { error: "This invite is invalid or has already been used", code: "invite_invalid" },
+      403,
+    );
+  }
 
   const { rawToken, expiresAt } = await createSessionCookie(db, userId);
   setCookie(c, SESSION_COOKIE_NAME, rawToken, {
@@ -86,6 +133,7 @@ authRoutes.post("/register", async (c) => {
         email: parsed.data.email,
         displayName,
         createdAt: nowIso,
+        isAdmin: isAdminEmail(c.env, parsed.data.email),
       },
     },
     201,
@@ -126,6 +174,7 @@ authRoutes.post("/login", async (c) => {
       email: user.email,
       displayName: user.displayName,
       createdAt: user.createdAt,
+      isAdmin: isAdminEmail(c.env, user.email),
     },
   });
 });

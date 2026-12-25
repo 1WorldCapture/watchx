@@ -1,40 +1,9 @@
-/// <reference types="node" />
-import { readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { d1FromSqlite, migratedSqlite } from "../test/d1-sqlite.js";
 import { D1TopicService } from "./topic-service.js";
 
-/** Minimal D1Database over node:sqlite, covering the calls drizzle's D1 driver makes. */
-function d1FromSqlite(db: DatabaseSync): D1Database {
-  const prepare = (query: string) => {
-    let params: SQLInputValue[] = [];
-    const statement = {
-      bind(...values: SQLInputValue[]) {
-        params = values;
-        return statement;
-      },
-      async all() {
-        return { results: db.prepare(query).all(...params), success: true, meta: {} };
-      },
-      async raw() {
-        return db.prepare(query).all(...params).map((row) => Object.values(row));
-      },
-      async run() {
-        db.prepare(query).run(...params);
-        return { results: [], success: true, meta: {} };
-      },
-      async first() {
-        return db.prepare(query).get(...params) ?? null;
-      },
-    };
-    return statement;
-  };
-  return { prepare } as unknown as D1Database;
-}
-
 function seededService() {
-  const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../../migrations/0001_initial.sql", import.meta.url), "utf8"));
+  const db = migratedSqlite();
   const now = new Date().toISOString();
   db.exec(`
     INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES ('u1', 'a@example.com', 'x', 'A', '${now}');

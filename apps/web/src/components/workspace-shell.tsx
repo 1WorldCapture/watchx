@@ -13,6 +13,7 @@ import {
   PanelRight,
   Radar,
   RefreshCw,
+  ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -287,9 +288,21 @@ export function WorkspaceShell() {
             <div className="truncate text-caption text-fg-3">{user.displayName}</div>
           </div>
         </div>
-        <Button variant="icon" size="sm" onClick={handleLogout} title="退出登录" aria-label="退出登录">
-          <LogOut className="h-4 w-4" />
-        </Button>
+        <div className="flex items-center gap-0.5">
+          {user.isAdmin && (
+            <a
+              href="/admin"
+              title="管理后台"
+              aria-label="管理后台"
+              className="flex h-7 w-7 items-center justify-center rounded-tag text-fg-3 transition-colors duration-[120ms] hover:bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-500"
+            >
+              <ShieldCheck className="h-4 w-4" />
+            </a>
+          )}
+          <Button variant="icon" size="sm" onClick={handleLogout} title="退出登录" aria-label="退出登录">
+            <LogOut className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       <div className="space-y-0.5 px-2.5">
@@ -427,6 +440,16 @@ export function WorkspaceShell() {
             </div>
 
             <div className="flex items-center gap-1">
+              {user.isAdmin && (
+                <a
+                  href="/admin"
+                  title="管理后台"
+                  aria-label="管理后台"
+                  className="flex h-7 w-7 items-center justify-center rounded-tag text-fg-3 hover:bg-subtle hover:text-fg md:hidden"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                </a>
+              )}
               <Button
                 variant="icon"
                 size="sm"

@@ -25,9 +25,10 @@ ensure_pnpm() {
 
 # Local-only defaults. LLM_API_KEY and TINYFISH_API_KEY stay empty; add real
 # keys to apps/worker/.dev.vars to enable the agent and its tools.
+# admin@example.com can register without an invite and open /admin.
 write_env_files() {
 	if [ ! -f apps/worker/.dev.vars ]; then
-		printf 'COOKIE_SECURE=false\nLLM_API_KEY=\nTINYFISH_API_KEY=\n' > apps/worker/.dev.vars
+		printf 'COOKIE_SECURE=false\nLLM_API_KEY=\nTINYFISH_API_KEY=\nADMIN_EMAILS=admin@example.com\n' > apps/worker/.dev.vars
 	fi
 	if [ ! -f apps/web/.env.local ]; then
 		printf 'WATCHX_WORKER_URL=http://127.0.0.1:8787\n' > apps/web/.env.local
