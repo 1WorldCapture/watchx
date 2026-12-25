@@ -53,6 +53,30 @@ it("keeps the selected topic's rule and brief when an earlier response arrives l
   expect(screen.getByRole("article").textContent).toContain("Beta brief");
 });
 
+it("renders mixed Markdown in the feed and links only citations in prose", async () => {
+  const update = {
+    id: "brief", title: "巡检简报", createdAt: "2026-12-25",
+    sources: [{ title: "来源", url: "https://example.org/source" }],
+    summaryMd: [
+      "## 到账状态",
+      "**尚未确认。**请等待后续消息 [1]。",
+      "- 运行 `search[1]`\n- [追踪站 [1]](https://example.org/status) [2]",
+      "| 时间 | 状态 |\n| --- | --- |\n| 21:00 | 待确认 |",
+    ].join("\n\n"),
+  };
+  mockApi({ "/api/updates": () => Response.json({ updates: [update] }) });
+  render(<WorkspaceShell />);
+  fireEvent.click(await screen.findByRole("button", { name: /最新动态/ }));
+  await screen.findByRole("heading", { name: "到账状态" });
+  expect(screen.getByRole("strong").textContent).toBe("尚未确认。");
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.getByRole("code").textContent).toBe("search[1]");
+  expect(screen.getByRole("link", { name: "1" }).getAttribute("href")).toBe("https://example.org/source");
+  expect(screen.getByRole("link", { name: "追踪站 [1]" }).getAttribute("href")).toBe("https://example.org/status");
+  expect(screen.getByRole("article").textContent).toContain("[2]");
+  expect(screen.getByRole("cell", { name: "待确认" })).toBeTruthy();
+});
+
 it("retains topics and the full unread count on refresh failure, then recovers", async () => {
   let unavailable = false;
   mockApi({ "/api/topics": () => unavailable ? new Response(null, { status: 503 }) : Response.json({ topics }) });

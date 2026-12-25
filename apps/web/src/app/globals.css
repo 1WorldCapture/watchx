@@ -91,6 +91,32 @@ body {
   font-family: var(--font-sans);
 }
 
+.brief-markdown {
+  & > * + *, & blockquote > * + *, & li > p + p { @apply mt-2; }
+  & :is(h1, h2, h3, h4, h5, h6) { @apply font-semibold text-fg; }
+  & :is(h1, h2) { @apply text-[15px] leading-6; }
+  & > :is(h1, h2, h3):not(:first-child) { @apply mt-4; }
+  & strong { @apply font-semibold text-fg; }
+  & ul { @apply list-disc; }
+  & ol { @apply list-decimal; }
+  & :is(ul, ol) { @apply pl-5 marker:text-fg-3; }
+  & li + li { @apply mt-1; }
+  & li.task-list-item { @apply list-none; }
+  & li > input[type="checkbox"] { @apply -ml-5 mr-1; }
+  & blockquote { @apply border-l-2 border-line-strong pl-3; }
+  & hr { @apply border-line; }
+  & a { @apply text-signal-700 underline underline-offset-2; }
+  & a.brief-citation {
+    @apply mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-muted px-1 align-[2px] text-[11px] leading-none font-semibold text-fg-2 no-underline hover:bg-line-strong;
+  }
+  & code { @apply font-mono text-body-sm; }
+  & :not(pre) > code { @apply rounded bg-muted px-1 py-0.5; }
+  & pre { @apply overflow-x-auto rounded-control bg-subtle p-3; }
+  & table { @apply w-full text-left text-body-sm; }
+  & :is(th, td) { @apply border border-line px-2 py-1; }
+  & th { @apply bg-subtle font-semibold text-fg; }
+}
+
 /* Keep CopilotKit v2 chat surface on the same tokens inside WatchX's panes */
 .watchx-copilot-chat {
   --background: var(--color-surface);
