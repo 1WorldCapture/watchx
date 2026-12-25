@@ -1,0 +1,16 @@
+services:
+  worker:
+    # Fixed port: apps/web/.env.local proxies /api/* to http://127.0.0.1:8787.
+    command: pnpm exec wrangler dev --port 8787 --ip 127.0.0.1
+    cwd: apps/worker
+    port: 8787
+    env:
+      WRANGLER_SEND_METRICS: "false"
+  web:
+    command: pnpm exec next dev --port "$PORT"
+    cwd: apps/web
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    portal:
+      title: WatchX
+      description: Register an account on the login page; local data lives in the orb.
