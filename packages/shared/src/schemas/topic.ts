@@ -66,6 +66,24 @@ export const TopicProposalPayloadSchema = z.object({
 });
 export type TopicProposalPayload = z.infer<typeof TopicProposalPayloadSchema>;
 
+export interface TopicProposalRecord {
+  id: string;
+  userId: string;
+  actionType: ProposalActionType;
+  payload: TopicProposalPayload;
+  diffSummary: string;
+  status: ProposalStatus;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface AppliedProposalResult {
+  proposalId: string;
+  actionType: ProposalActionType;
+  affectedTopicIds: string[];
+  summary: string;
+}
+
 export const UpdateImportanceSchema = z.enum(["low", "medium", "high"]);
 export type UpdateImportance = z.infer<typeof UpdateImportanceSchema>;
 

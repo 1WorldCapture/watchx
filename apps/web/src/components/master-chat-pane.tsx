@@ -2,21 +2,23 @@
 
 import {
   CopilotChat,
+  CopilotKitProvider,
+  type Message as AgUiMessage,
   useAgent,
   useConfigureSuggestions,
   useDefaultRenderTool,
 } from "@copilotkit/react-core/v2";
+import type { TopicProposalRecord } from "@watchx/shared";
 import { AlertTriangle, Check, CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useMemo } from "react";
-import type { TopicProposalItem } from "@/lib/api";
 import { ProposalCard } from "./proposal-card";
 
 interface MasterChatPaneProps {
   userId: string;
   displayName: string;
-  pendingProposals: TopicProposalItem[];
+  pendingProposals: TopicProposalRecord[];
   llmConfigured: boolean;
-  onSyncProposals: (proposals: TopicProposalItem[], llmConfigured?: boolean) => void;
+  onSyncProposals: (proposals: TopicProposalRecord[], llmConfigured?: boolean) => void;
   onRunFinished: () => void;
   onConfirmProposal: (proposalId: string, runNow: boolean) => Promise<void>;
   onRejectProposal: (proposalId: string) => Promise<void>;
@@ -92,7 +94,26 @@ function parseProposalToolResult(raw: string | undefined): {
   }
 }
 
-export function MasterChatPane({
+// PiHarness already stores the conversation in the user's Durable Object.
+function latestUserMessageFilter(messages: AgUiMessage[]): AgUiMessage[] {
+  return messages.length > 0 ? messages.slice(-1) : messages;
+}
+
+export function MasterChatPane(props: MasterChatPaneProps) {
+  return (
+    <CopilotKitProvider
+      runtimeUrl="/api/copilotkit"
+      agentId="watchx_master"
+      credentials="include"
+      messageFilter={latestUserMessageFilter}
+      enableInspector={false}
+    >
+      <MasterChat {...props} />
+    </CopilotKitProvider>
+  );
+}
+
+function MasterChat({
   userId,
   displayName,
   pendingProposals,
@@ -112,7 +133,7 @@ export function MasterChatPane({
       onStateChanged: ({ state }) => {
         if (!state || typeof state !== "object") return;
         const snapshot = state as {
-          pendingProposals?: TopicProposalItem[];
+          pendingProposals?: TopicProposalRecord[];
           llmConfigured?: boolean;
         };
         if (Array.isArray(snapshot.pendingProposals)) {
@@ -151,7 +172,7 @@ export function MasterChatPane({
   );
 
   const proposalsById = useMemo(() => {
-    const map = new Map<string, TopicProposalItem>();
+    const map = new Map<string, TopicProposalRecord>();
     for (const p of pendingProposals) {
       map.set(p.id, p);
     }

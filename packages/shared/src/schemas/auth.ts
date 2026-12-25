@@ -43,3 +43,24 @@ export type UserProfile = z.infer<typeof UserProfileSchema>;
 export type RegistrationMode = z.infer<typeof RegistrationModeSchema>;
 export type WaitlistJoinRequest = z.infer<typeof WaitlistJoinRequestSchema>;
 export type CreateInviteRequest = z.infer<typeof CreateInviteRequestSchema>;
+
+export interface InviteItem {
+  id: string;
+  code: string;
+  email: string | null;
+  note: string;
+  createdAt: string;
+  usedAt: string | null;
+  usedByEmail: string | null;
+  revokedAt: string | null;
+}
+
+export interface WaitlistItem {
+  id: string;
+  email: string;
+  note: string;
+  createdAt: string;
+  status: "waiting" | "invited" | "registered";
+  /** Code of the newest unused invite for this email, so the admin can copy its link again. */
+  inviteCode: string | null;
+}

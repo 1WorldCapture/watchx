@@ -18,7 +18,8 @@ import {
   type TopicStatus,
   type TopicUpdate,
 } from "@watchx/shared";
-import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import {
   topicProposals,
@@ -72,7 +73,18 @@ function parseTopicState(row: typeof topicStates.$inferSelect | undefined): Topi
 
 // Drizzle renders a bare column as "id" in single-table selects, which inside this
 // subquery would resolve to updates.id, so the outer topics table must be named explicitly.
-const unreadCountSql = sql<number>`coalesce((select count(*) from updates u where u.topic_id = ${topics}.${topics.id} and u.is_read = 0), 0)`;
+const portfolioFields = {
+  id: topics.id,
+  title: topics.title,
+  summary: topics.summary,
+  status: topics.status,
+  cadenceMinutes: topics.cadenceMinutes,
+  currentSpecVersion: topics.currentSpecVersion,
+  lastRunAt: topics.lastRunAt,
+  nextRunAt: topics.nextRunAt,
+  updatedAt: topics.updatedAt,
+  unreadCount: sql<number>`(select count(*) from updates u where u.topic_id = topics.id and u.user_id = topics.user_id and u.is_read = 0)`,
+};
 
 export class D1TopicService implements TopicRepositoryPort {
   private readonly db: ReturnType<typeof drizzle>;
@@ -82,24 +94,11 @@ export class D1TopicService implements TopicRepositoryPort {
   }
 
   async listTopics(userId: string): Promise<TopicPortfolioItem[]> {
-    const rows = await this.db
-      .select({
-        id: topics.id,
-        title: topics.title,
-        summary: topics.summary,
-        status: topics.status,
-        cadenceMinutes: topics.cadenceMinutes,
-        currentSpecVersion: topics.currentSpecVersion,
-        lastRunAt: topics.lastRunAt,
-        nextRunAt: topics.nextRunAt,
-        updatedAt: topics.updatedAt,
-        unreadCount: unreadCountSql,
-      })
+    return this.db
+      .select(portfolioFields)
       .from(topics)
       .where(eq(topics.userId, userId))
       .orderBy(desc(topics.updatedAt));
-
-    return rows;
   }
 
   async findSimilarTopics(
@@ -107,25 +106,19 @@ export class D1TopicService implements TopicRepositoryPort {
     query: string,
     limit = 5,
   ): Promise<SimilarTopicMatch[]> {
-    const portfolio = await this.listTopics(userId);
-    const activeOrPaused = portfolio.filter(
-      (t) => t.status === "active" || t.status === "paused",
-    );
+    const candidates = await this.db
+      .select({ ...portfolioFields, specJson: topicSpecVersions.specJson })
+      .from(topics)
+      .leftJoin(topicSpecVersions, and(
+        eq(topicSpecVersions.topicId, topics.id),
+        eq(topicSpecVersions.version, topics.currentSpecVersion),
+      ))
+      .where(and(eq(topics.userId, userId), inArray(topics.status, ["active", "paused"])))
+      .orderBy(desc(topics.updatedAt));
 
     const scored: SimilarTopicMatch[] = [];
-    for (const item of activeOrPaused) {
-      const [specRow] = await this.db
-        .select({ specJson: topicSpecVersions.specJson })
-        .from(topicSpecVersions)
-        .where(
-          and(
-            eq(topicSpecVersions.topicId, item.id),
-            eq(topicSpecVersions.version, item.currentSpecVersion),
-          ),
-        )
-        .limit(1);
-
-      const spec = specRow ? (JSON.parse(specRow.specJson) as TopicSpec) : undefined;
+    for (const { specJson, ...item } of candidates) {
+      const spec = specJson ? (JSON.parse(specJson) as TopicSpec) : undefined;
       const { score, matchedTerms } = scoreTopicSimilarity(query, {
         title: item.title,
         summary: item.summary,
@@ -142,53 +135,31 @@ export class D1TopicService implements TopicRepositoryPort {
     return scored.slice(0, limit);
   }
 
-  async getTopicDetail(userId: string, topicId: string): Promise<TopicDetailRecord | null> {
-    const [topicRow] = await this.db
-      .select({
-        id: topics.id,
-        title: topics.title,
-        summary: topics.summary,
-        status: topics.status,
-        cadenceMinutes: topics.cadenceMinutes,
-        currentSpecVersion: topics.currentSpecVersion,
-        lastRunAt: topics.lastRunAt,
-        nextRunAt: topics.nextRunAt,
-        updatedAt: topics.updatedAt,
-        unreadCount: unreadCountSql,
-      })
+  private async getTopicSnapshot(userId: string, topicId: string) {
+    const [row] = await this.db
+      .select({ topic: portfolioFields, specJson: topicSpecVersions.specJson, state: topicStates })
       .from(topics)
+      .innerJoin(topicSpecVersions, and(
+        eq(topicSpecVersions.topicId, topics.id),
+        eq(topicSpecVersions.version, topics.currentSpecVersion),
+      ))
+      .leftJoin(topicStates, eq(topicStates.topicId, topics.id))
       .where(and(eq(topics.id, topicId), eq(topics.userId, userId)))
       .limit(1);
 
-    if (!topicRow) return null;
-
-    const [specRow] = await this.db
-      .select()
-      .from(topicSpecVersions)
-      .where(
-        and(
-          eq(topicSpecVersions.topicId, topicId),
-          eq(topicSpecVersions.version, topicRow.currentSpecVersion),
-        ),
-      )
-      .limit(1);
-
-    if (!specRow) return null;
-
-    const [stateRow] = await this.db
-      .select()
-      .from(topicStates)
-      .where(eq(topicStates.topicId, topicId))
-      .limit(1);
-
-    const recentUpdates = await this.getRecentUpdates(userId, { topicId, limit: 15 });
-
+    if (!row) return null;
     return {
-      topic: topicRow,
-      spec: TopicSpecSchema.parse(JSON.parse(specRow.specJson)),
-      state: parseTopicState(stateRow),
-      recentUpdates,
+      topic: row.topic,
+      spec: TopicSpecSchema.parse(JSON.parse(row.specJson)),
+      state: parseTopicState(row.state ?? undefined),
     };
+  }
+
+  async getTopicDetail(userId: string, topicId: string): Promise<TopicDetailRecord | null> {
+    const snapshot = await this.getTopicSnapshot(userId, topicId);
+    if (!snapshot) return null;
+    const recentUpdates = await this.getRecentUpdates(userId, { topicId, limit: 15 });
+    return { ...snapshot, recentUpdates };
   }
 
   async getRecentUpdates(
@@ -297,10 +268,9 @@ export class D1TopicService implements TopicRepositoryPort {
   }
 
   async rejectProposal(userId: string, proposalId: string): Promise<boolean> {
-    const nowIso = new Date().toISOString();
-    const [existing] = await this.db
-      .select({ id: topicProposals.id })
-      .from(topicProposals)
+    const [rejected] = await this.db
+      .update(topicProposals)
+      .set({ status: "rejected", resolvedAt: new Date().toISOString() })
       .where(
         and(
           eq(topicProposals.id, proposalId),
@@ -308,15 +278,8 @@ export class D1TopicService implements TopicRepositoryPort {
           eq(topicProposals.status, "pending"),
         ),
       )
-      .limit(1);
-
-    if (!existing) return false;
-
-    await this.db
-      .update(topicProposals)
-      .set({ status: "rejected", resolvedAt: nowIso })
-      .where(eq(topicProposals.id, proposalId));
-    return true;
+      .returning({ id: topicProposals.id });
+    return Boolean(rejected);
   }
 
   /**
@@ -339,6 +302,7 @@ export class D1TopicService implements TopicRepositoryPort {
 
     const payload = TopicProposalPayloadSchema.parse(JSON.parse(proposalRow.payloadJson));
     const nowIso = new Date().toISOString();
+    const writes: BatchItem<"sqlite">[] = [];
     const affectedTopicIds: string[] = [];
     let summary = "";
 
@@ -348,7 +312,7 @@ export class D1TopicService implements TopicRepositoryPort {
         throw new Error("Create proposal requires at least one proposedSpec");
       }
       for (const spec of specs) {
-        const topicId = await this.insertNewTopic(userId, spec, payload.rationale);
+        const topicId = this.queueNewTopic(writes, userId, spec, payload.rationale);
         affectedTopicIds.push(topicId);
       }
       summary = `Created ${affectedTopicIds.length} topic(s): ${specs.map((s) => s.title).join(", ")}`;
@@ -358,19 +322,21 @@ export class D1TopicService implements TopicRepositoryPort {
       if (!targetId || !newSpec) {
         throw new Error("Expand proposal requires targetTopicId and proposedSpecs[0]");
       }
-      await this.bumpTopicSpec(userId, targetId, newSpec, payload.rationale);
+      const target = await this.getTopicSnapshot(userId, targetId);
+      if (!target) throw new Error(`Topic ${targetId} not found`);
+      this.queueSpecChange(writes, userId, target.topic, newSpec, payload.rationale);
       affectedTopicIds.push(targetId);
       summary = `Expanded topic "${newSpec.title}" with updated spec.`;
     } else if (payload.actionType === "merge") {
       const targetId = payload.targetTopicId;
       const mergedSpec = payload.proposedSpecs?.[0];
-      const sourceIds = (payload.sourceTopicIds ?? []).filter((id) => id !== targetId);
-      if (!targetId || !mergedSpec) {
-        throw new Error("Merge proposal requires targetTopicId and merged proposedSpecs[0]");
+      const sourceIds = [...new Set(payload.sourceTopicIds)].filter((id) => id !== targetId);
+      if (!targetId || !mergedSpec || !sourceIds.length) {
+        throw new Error("Merge proposal requires a target, source topics and a merged spec");
       }
 
       // Union seenUrls, seenFingerprints, pageEtags, and combine knownSummary across merged topics
-      const targetDetail = await this.getTopicDetail(userId, targetId);
+      const targetDetail = await this.getTopicSnapshot(userId, targetId);
       if (!targetDetail) {
         throw new Error(`Target topic ${targetId} not found`);
       }
@@ -381,28 +347,22 @@ export class D1TopicService implements TopicRepositoryPort {
       const summaryParts = targetDetail.state.knownSummary ? [targetDetail.state.knownSummary] : [];
 
       for (const srcId of sourceIds) {
-        const srcDetail = await this.getTopicDetail(userId, srcId);
-        if (!srcDetail) continue;
+        const srcDetail = await this.getTopicSnapshot(userId, srcId);
+        if (!srcDetail) throw new Error(`Source topic ${srcId} not found`);
         mergedUrls.push(...srcDetail.state.seenUrls);
         mergedFingerprints.push(...srcDetail.state.seenFingerprints);
         Object.assign(mergedEtags, srcDetail.state.pageEtags);
         if (srcDetail.state.knownSummary) {
           summaryParts.push(`[Merged from ${srcDetail.topic.title}] ${srcDetail.state.knownSummary}`);
         }
-        await this.db
-          .update(topics)
-          .set({
-            status: "merged",
-            mergedIntoTopicId: targetId,
-            nextRunAt: null,
-            updatedAt: nowIso,
-          })
-          .where(and(eq(topics.id, srcId), eq(topics.userId, userId)));
         affectedTopicIds.push(srcId);
       }
 
-      await this.bumpTopicSpec(userId, targetId, mergedSpec, payload.rationale);
-      await this.db
+      writes.push(this.db.update(topics)
+        .set({ status: "merged", mergedIntoTopicId: targetId, nextRunAt: null, updatedAt: nowIso })
+        .where(and(inArray(topics.id, sourceIds), eq(topics.userId, userId))));
+      this.queueSpecChange(writes, userId, targetDetail.topic, mergedSpec, payload.rationale);
+      writes.push(this.db
         .update(topicStates)
         .set({
           knownSummary: summaryParts.join("\n\n").slice(0, 6_000),
@@ -411,7 +371,7 @@ export class D1TopicService implements TopicRepositoryPort {
           pageEtagsJson: JSON.stringify(mergedEtags),
           updatedAt: nowIso,
         })
-        .where(eq(topicStates.topicId, targetId));
+        .where(eq(topicStates.topicId, targetId)));
 
       affectedTopicIds.unshift(targetId);
       summary = `Merged ${sourceIds.length} topic(s) into "${mergedSpec.title}".`;
@@ -421,7 +381,7 @@ export class D1TopicService implements TopicRepositoryPort {
       if (!parentId || childSpecs.length < 2) {
         throw new Error("Split proposal requires targetTopicId and at least 2 proposedSpecs");
       }
-      const parentDetail = await this.getTopicDetail(userId, parentId);
+      const parentDetail = await this.getTopicSnapshot(userId, parentId);
       if (!parentDetail) {
         throw new Error(`Topic ${parentId} not found`);
       }
@@ -429,16 +389,11 @@ export class D1TopicService implements TopicRepositoryPort {
       // First child updates the original topic in-place; remaining become new topics inheriting seenUrls
       const [firstSpec, ...otherSpecs] = childSpecs;
       if (firstSpec) {
-        await this.bumpTopicSpec(userId, parentId, firstSpec, payload.rationale);
+        this.queueSpecChange(writes, userId, parentDetail.topic, firstSpec, payload.rationale);
         affectedTopicIds.push(parentId);
       }
       for (const spec of otherSpecs) {
-        const newId = await this.insertNewTopic(userId, spec, payload.rationale, {
-          knownSummary: parentDetail.state.knownSummary,
-          seenUrls: parentDetail.state.seenUrls,
-          seenFingerprints: parentDetail.state.seenFingerprints,
-          pageEtags: parentDetail.state.pageEtags,
-        });
+        const newId = this.queueNewTopic(writes, userId, spec, payload.rationale, parentDetail.state);
         affectedTopicIds.push(newId);
       }
       summary = `Split into ${childSpecs.length} focused topics: ${childSpecs.map((s) => s.title).join(", ")}`;
@@ -448,25 +403,32 @@ export class D1TopicService implements TopicRepositoryPort {
       if (!targetId || !newCadence) {
         throw new Error("update_schedule proposal requires targetTopicId and cadenceMinutes");
       }
-      const detail = await this.getTopicDetail(userId, targetId);
+      const detail = await this.getTopicSnapshot(userId, targetId);
       if (!detail) throw new Error(`Topic ${targetId} not found`);
 
       const updatedSpec: TopicSpec = { ...detail.spec, cadenceMinutes: newCadence };
-      await this.bumpTopicSpec(userId, targetId, updatedSpec, payload.rationale);
+      this.queueSpecChange(writes, userId, detail.topic, updatedSpec, payload.rationale);
       affectedTopicIds.push(targetId);
       summary = `Updated schedule for "${detail.topic.title}" to every ${newCadence} minutes.`;
     } else if (payload.actionType === "archive") {
       const targetId = payload.targetTopicId;
       if (!targetId) throw new Error("Archive proposal requires targetTopicId");
-      await this.setTopicStatus(userId, targetId, "archived");
+      if (!(await this.getTopicSnapshot(userId, targetId))) throw new Error(`Topic ${targetId} not found`);
+      writes.push(this.db.update(topics)
+        .set({ status: "archived", nextRunAt: null, updatedAt: nowIso })
+        .where(and(eq(topics.id, targetId), eq(topics.userId, userId))));
       affectedTopicIds.push(targetId);
       summary = `Archived topic ${targetId}.`;
     }
 
-    await this.db
-      .update(topicProposals)
-      .set({ status: "confirmed", resolvedAt: nowIso })
-      .where(eq(topicProposals.id, proposalId));
+    // Migration 0003 aborts this entire batch if another request resolved the
+    // proposal or advanced its target version while we were preparing writes.
+    await this.db.batch([
+      this.db.update(topicProposals)
+        .set({ status: "confirmed", resolvedAt: nowIso })
+        .where(and(eq(topicProposals.id, proposalId), eq(topicProposals.userId, userId))),
+      ...writes,
+    ]);
 
     return {
       proposalId,
@@ -502,8 +464,9 @@ export class D1TopicService implements TopicRepositoryPort {
       })
       .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
 
-    const list = await this.listTopics(userId);
-    return list.find((t) => t.id === topicId) ?? null;
+    const [updated] = await this.db.select(portfolioFields).from(topics)
+      .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+    return updated ?? null;
   }
 
   async saveTopicRunOutcome(
@@ -511,18 +474,19 @@ export class D1TopicService implements TopicRepositoryPort {
     topicId: string,
     outcome: TopicRunOutcomeInput,
   ): Promise<{ updateId?: string; signalId?: string }> {
-    const detail = await this.getTopicDetail(userId, topicId);
+    const detail = await this.getTopicSnapshot(userId, topicId);
     if (!detail) {
       throw new Error(`Topic ${topicId} not found for user ${userId}`);
     }
 
     const nowIso = new Date().toISOString();
+    const writes: BatchItem<"sqlite">[] = [];
     let updateId: string | undefined;
     let signalId: string | undefined;
 
     if (outcome.hasNewUpdate && outcome.update) {
       updateId = crypto.randomUUID();
-      await this.db.insert(updates).values({
+      writes.push(this.db.insert(updates).values({
         id: updateId,
         userId,
         topicId,
@@ -533,7 +497,7 @@ export class D1TopicService implements TopicRepositoryPort {
         sourcesJson: JSON.stringify(outcome.update.sources),
         isRead: false,
         createdAt: nowIso,
-      });
+      }));
     }
 
     const mergedUrls = dedupeTail(
@@ -552,7 +516,7 @@ export class D1TopicService implements TopicRepositoryPort {
       ? 0
       : detail.state.consecutiveEmptyRuns + 1;
 
-    await this.db
+    const saveState = this.db
       .update(topicStates)
       .set({
         knownSummary: outcome.updatedKnownSummary,
@@ -565,16 +529,11 @@ export class D1TopicService implements TopicRepositoryPort {
       })
       .where(eq(topicStates.topicId, topicId));
 
-    const nextRunAt =
-      detail.topic.status === "active"
-        ? computeNextRunAt(detail.topic.cadenceMinutes)
-        : null;
-
-    await this.db
+    const saveSchedule = this.db
       .update(topics)
       .set({
         lastRunAt: nowIso,
-        nextRunAt,
+        nextRunAt: sql`case when ${topics.status} = 'active' then ${computeNextRunAt(detail.topic.cadenceMinutes)} end`,
         updatedAt: nowIso,
       })
       .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
@@ -591,7 +550,7 @@ export class D1TopicService implements TopicRepositoryPort {
 
     if (signalToEmit) {
       signalId = crypto.randomUUID();
-      await this.db.insert(topicSignals).values({
+      writes.push(this.db.insert(topicSignals).values({
         id: signalId,
         userId,
         topicId,
@@ -602,41 +561,25 @@ export class D1TopicService implements TopicRepositoryPort {
         }),
         status: "open",
         createdAt: nowIso,
-      });
+      }));
     }
 
+    await this.db.batch([saveState, saveSchedule, ...writes]);
     return { updateId, signalId };
   }
 
   async markUpdateRead(userId: string, updateId: string): Promise<boolean> {
-    const [existing] = await this.db
-      .select({ id: updates.id })
-      .from(updates)
-      .where(and(eq(updates.id, updateId), eq(updates.userId, userId)))
-      .limit(1);
-    if (!existing) return false;
-
-    await this.db
+    const [updated] = await this.db
       .update(updates)
       .set({ isRead: true })
-      .where(and(eq(updates.id, updateId), eq(updates.userId, userId)));
-    return true;
+      .where(and(eq(updates.id, updateId), eq(updates.userId, userId)))
+      .returning({ id: updates.id });
+    return Boolean(updated);
   }
 
   async listDueActiveTopics(userId: string, nowIso: string): Promise<TopicPortfolioItem[]> {
     const rows = await this.db
-      .select({
-        id: topics.id,
-        title: topics.title,
-        summary: topics.summary,
-        status: topics.status,
-        cadenceMinutes: topics.cadenceMinutes,
-        currentSpecVersion: topics.currentSpecVersion,
-        lastRunAt: topics.lastRunAt,
-        nextRunAt: topics.nextRunAt,
-        updatedAt: topics.updatedAt,
-        unreadCount: sql<number>`0`,
-      })
+      .select({ ...portfolioFields, unreadCount: sql<number>`0` })
       .from(topics)
       .where(
         and(
@@ -654,7 +597,7 @@ export class D1TopicService implements TopicRepositoryPort {
     const [row] = await this.db
       .select({ nextRunAt: topics.nextRunAt })
       .from(topics)
-      .where(and(eq(topics.userId, userId), eq(topics.status, "active")))
+      .where(and(eq(topics.userId, userId), eq(topics.status, "active"), isNotNull(topics.nextRunAt)))
       .orderBy(asc(topics.nextRunAt))
       .limit(1);
 
@@ -695,16 +638,17 @@ export class D1TopicService implements TopicRepositoryPort {
       .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
   }
 
-  private async insertNewTopic(
+  private queueNewTopic(
+    writes: BatchItem<"sqlite">[],
     userId: string,
     spec: TopicSpec,
     changeReason: string,
     seedState?: Partial<TopicState>,
-  ): Promise<string> {
+  ): string {
     const topicId = crypto.randomUUID();
     const nowIso = new Date().toISOString();
 
-    await this.db.insert(topics).values({
+    writes.push(this.db.insert(topics).values({
       id: topicId,
       userId,
       title: spec.title,
@@ -718,18 +662,18 @@ export class D1TopicService implements TopicRepositoryPort {
       piSessionId: null,
       createdAt: nowIso,
       updatedAt: nowIso,
-    });
+    }));
 
-    await this.db.insert(topicSpecVersions).values({
+    writes.push(this.db.insert(topicSpecVersions).values({
       id: crypto.randomUUID(),
       topicId,
       version: 1,
       specJson: JSON.stringify(spec),
       changeReason,
       createdAt: nowIso,
-    });
+    }));
 
-    await this.db.insert(topicStates).values({
+    writes.push(this.db.insert(topicStates).values({
       topicId,
       knownSummary: seedState?.knownSummary ?? "",
       seenUrlsJson: JSON.stringify(dedupeTail(seedState?.seenUrls ?? [], MAX_SEEN_URLS)),
@@ -740,50 +684,41 @@ export class D1TopicService implements TopicRepositoryPort {
       consecutiveEmptyRuns: 0,
       lastCheckedAt: null,
       updatedAt: nowIso,
-    });
+    }));
 
     return topicId;
   }
 
-  private async bumpTopicSpec(
+  private queueSpecChange(
+    writes: BatchItem<"sqlite">[],
     userId: string,
-    topicId: string,
+    existing: TopicPortfolioItem,
     newSpec: TopicSpec,
     changeReason: string,
-  ): Promise<void> {
-    const [existing] = await this.db
-      .select()
-      .from(topics)
-      .where(and(eq(topics.id, topicId), eq(topics.userId, userId)))
-      .limit(1);
-
-    if (!existing) {
-      throw new Error(`Topic ${topicId} not found`);
-    }
-
+  ): void {
+    const topicId = existing.id;
     const nextVersion = existing.currentSpecVersion + 1;
     const nowIso = new Date().toISOString();
 
-    await this.db.insert(topicSpecVersions).values({
+    writes.push(this.db.insert(topicSpecVersions).values({
       id: crypto.randomUUID(),
       topicId,
       version: nextVersion,
       specJson: JSON.stringify(newSpec),
       changeReason,
       createdAt: nowIso,
-    });
+    }));
 
-    await this.db
+    writes.push(this.db
       .update(topics)
       .set({
         title: newSpec.title,
         summary: summarizeSpec(newSpec),
         currentSpecVersion: nextVersion,
         cadenceMinutes: newSpec.cadenceMinutes,
-        nextRunAt:
-          existing.status === "active" ? computeNextRunAt(newSpec.cadenceMinutes) : null,
+        nextRunAt: sql`case when ${topics.status} = 'active' then ${computeNextRunAt(newSpec.cadenceMinutes)} end`,
         updatedAt: nowIso,
       })
-      .where(and(eq(topics.id, topicId), eq(topics.userId, userId)));
+      .where(and(eq(topics.id, topicId), eq(topics.userId, userId))));
   }
 }

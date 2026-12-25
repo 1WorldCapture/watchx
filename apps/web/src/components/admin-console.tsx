@@ -1,23 +1,23 @@
 "use client";
 
-import type { RegistrationMode, RuntimeConfigResponse, UserProfile } from "@watchx/shared";
-import { ArrowLeft, Check, Copy, Loader2, Mail, Plus, ShieldCheck, Users } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { InviteItem, RegistrationMode, UserProfile, WaitlistItem } from "@watchx/shared";
+import { ArrowLeft, Check, Copy, Loader2, Mail, Plus, Users } from "lucide-react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import {
   createInvite,
   fetchAdminSettings,
-  fetchCurrentUser,
   fetchInvites,
   fetchRuntimeConfig,
   fetchWaitlist,
   formatRelativeTime,
   inviteLink,
-  type InviteItem,
   revokeInvite,
   updateRegistrationMode,
-  type WaitlistItem,
 } from "@/lib/api";
 import { AdminRuntimeConfigSection } from "./admin-runtime-config";
+import { SessionGate } from "./session-gate";
+import { useToast } from "./toast";
 import { Badge, Button, type Tone } from "./ui";
 
 const MODE_OPTIONS: { value: RegistrationMode; title: string; description: string }[] = [
@@ -58,53 +58,34 @@ function Section({ title, meta, children }: { title: string; meta?: ReactNode; c
 }
 
 export function AdminConsole() {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [registrationMode, setRegistrationMode] = useState<RegistrationMode | null>(null);
-  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeConfigResponse | null>(null);
+  return <SessionGate admin>{(user) => <AdminPanel user={user} />}</SessionGate>;
+}
+
+function AdminPanel({ user }: { user: UserProfile }) {
+  const client = useQueryClient();
+  const settings = useQuery({ queryKey: ["settings"], queryFn: fetchAdminSettings });
+  const runtime = useQuery({ queryKey: ["runtime"], queryFn: fetchRuntimeConfig });
+  const inviteList = useQuery({ queryKey: ["access", "invites"], queryFn: fetchInvites });
+  const waitlistEntries = useQuery({ queryKey: ["access", "waitlist"], queryFn: fetchWaitlist });
+  const queries = [settings, runtime, inviteList, waitlistEntries];
+  const registrationMode = settings.data;
+  const runtimeConfig = runtime.data;
+  const invites = inviteList.data ?? [];
+  const waitlist = waitlistEntries.data ?? [];
   const [savingMode, setSavingMode] = useState(false);
-  const [invites, setInvites] = useState<InviteItem[]>([]);
-  const [waitlist, setWaitlist] = useState<WaitlistItem[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteNote, setInviteNote] = useState("");
-  const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const { toast, showToast } = useToast();
   const [error, setError] = useState<string | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 4_000);
-  }, []);
-
-  const loadData = useCallback(async () => {
-    const [mode, runtime, inviteRows, waitlistRows] = await Promise.all([
-      fetchAdminSettings(),
-      fetchRuntimeConfig(),
-      fetchInvites(),
-      fetchWaitlist(),
-    ]);
-    setRegistrationMode(mode);
-    setRuntimeConfig(runtime);
-    setInvites(inviteRows);
-    setWaitlist(waitlistRows);
-  }, []);
-
-  useEffect(() => {
-    fetchCurrentUser()
-      .then(async (current) => {
-        setUser(current);
-        if (current?.isAdmin) await loadData();
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : "加载失败"))
-      .finally(() => setLoading(false));
-  }, [loadData]);
-
   async function runAction(id: string, action: () => Promise<void>) {
+    if (busyId) return;
     setBusyId(id);
     setError(null);
     try {
       await action();
+      await client.invalidateQueries({ queryKey: ["access"] });
     } catch (err) {
       setError(err instanceof Error ? err.message : "操作失败");
     } finally {
@@ -127,7 +108,7 @@ export function AdminConsole() {
     setSavingMode(true);
     setError(null);
     try {
-      setRegistrationMode(await updateRegistrationMode(mode));
+      client.setQueryData(["settings"], await updateRegistrationMode(mode));
       showToast(mode === "open" ? "已开放注册" : "已切换为仅邀请注册");
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
@@ -136,30 +117,22 @@ export function AdminConsole() {
     }
   }
 
-  async function handleCreateInvite(e: FormEvent) {
+  function handleCreateInvite(e: FormEvent) {
     e.preventDefault();
-    setCreating(true);
-    setError(null);
-    try {
+    void runAction("create", async () => {
       const invite = await createInvite({
         email: inviteEmail.trim() || undefined,
         note: inviteNote.trim() || undefined,
       });
       setInviteEmail("");
       setInviteNote("");
-      await loadData();
       await copyInviteLink(invite.code, "邀请已生成，链接已复制");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "生成邀请失败");
-    } finally {
-      setCreating(false);
-    }
+    });
   }
 
   function handleInviteFromWaitlist(entry: WaitlistItem) {
     void runAction(entry.id, async () => {
       const invite = await createInvite({ email: entry.email, note: "来自 waitlist" });
-      await loadData();
       await copyInviteLink(invite.code, `已邀请 ${entry.email}，链接已复制`);
     });
   }
@@ -167,37 +140,15 @@ export function AdminConsole() {
   function handleRevoke(invite: InviteItem) {
     void runAction(invite.id, async () => {
       await revokeInvite(invite.id);
-      await loadData();
       showToast("邀请已撤销");
     });
   }
 
-  if (loading) {
+  if (queries.some((query) => !query.isFetched)) {
     return (
       <div className="flex min-h-dvh items-center justify-center gap-2 bg-canvas text-body-sm text-fg-3">
         <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
         正在打开管理后台…
-      </div>
-    );
-  }
-
-  if (!user?.isAdmin) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-canvas px-4">
-        <div className="w-full max-w-sm rounded-card border border-line bg-surface p-6 text-center shadow-card">
-          <ShieldCheck className="mx-auto h-8 w-8 text-fg-3" />
-          <h1 className="mt-3 text-title font-semibold text-fg">没有管理权限</h1>
-          <p className="mt-1 text-body-sm text-fg-2">
-            {user ? "当前账号不是管理员。" : "请先用管理员账号登录。"}
-          </p>
-          <a
-            href="/"
-            className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-control border border-line-strong px-3 text-body-sm font-medium text-fg hover:bg-subtle"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            返回工作台
-          </a>
-        </div>
       </div>
     );
   }
@@ -224,6 +175,14 @@ export function AdminConsole() {
       </header>
 
       <main className="mx-auto max-w-[880px] space-y-4 px-3 py-4 sm:px-4 sm:py-6">
+        {queries.some((query) => query.isError) && (
+          <div role="alert" className="flex items-center justify-between rounded-control bg-danger-bg px-3 py-2 text-body-sm text-danger-fg">
+            部分管理数据加载失败。
+            <Button size="sm" onClick={() => void client.refetchQueries({ predicate: (q) => q.state.status === "error" })}>
+              重试
+            </Button>
+          </div>
+        )}
         {error && (
           <div className="rounded-control bg-danger-bg px-3 py-2.5 text-body-sm text-danger-fg">{error}</div>
         )}
@@ -241,7 +200,7 @@ export function AdminConsole() {
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  disabled={savingMode}
+                  disabled={savingMode || !registrationMode}
                   onClick={() => void handleModeChange(option.value)}
                   className={`flex items-start gap-3 rounded-control border p-3 text-left transition-colors duration-[120ms] ${
                     selected ? "border-ink bg-subtle" : "border-line hover:border-line-strong"
@@ -270,7 +229,7 @@ export function AdminConsole() {
         {runtimeConfig && (
           <AdminRuntimeConfigSection
             config={runtimeConfig}
-            onUpdated={setRuntimeConfig}
+            onUpdated={(next) => client.setQueryData(["runtime"], next)}
             onToast={showToast}
             onError={setError}
           />
@@ -281,11 +240,11 @@ export function AdminConsole() {
           meta={
             <span className="flex items-center gap-1.5 text-caption text-fg-3">
               <Users className="h-3.5 w-3.5" />
-              {waitingCount} 人等待 · 共 {waitlist.length}
+              {waitlistEntries.data && `${waitingCount} 人等待 · 共 ${waitlist.length}`}
             </span>
           }
         >
-          {waitlist.length === 0 ? (
+          {waitlistEntries.data && waitlist.length === 0 ? (
             <p className="px-4 py-6 text-center text-body-sm text-fg-3 sm:px-5">还没有人加入 waitlist。</p>
           ) : (
             <ul className="divide-y divide-line">
@@ -307,7 +266,7 @@ export function AdminConsole() {
                       <Button
                         variant="primary"
                         size="sm"
-                        disabled={busyId === entry.id}
+                        disabled={busyId !== null}
                         onClick={() => handleInviteFromWaitlist(entry)}
                       >
                         {busyId === entry.id ? (
@@ -331,13 +290,14 @@ export function AdminConsole() {
           )}
         </Section>
 
-        <Section title="邀请" meta={<span className="text-caption text-fg-3">共 {invites.length}</span>}>
+        <Section title="邀请" meta={inviteList.data && <span className="text-caption text-fg-3">共 {invites.length}</span>}>
           <form
             onSubmit={handleCreateInvite}
             className="grid gap-2 border-b border-line p-4 sm:grid-cols-[1fr_1fr_auto] sm:p-5"
           >
             <input
               type="email"
+              disabled={busyId === "create"}
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder="绑定邮箱（可选，留空则任何邮箱可用）"
@@ -346,6 +306,7 @@ export function AdminConsole() {
             />
             <input
               type="text"
+              disabled={busyId === "create"}
               value={inviteNote}
               onChange={(e) => setInviteNote(e.target.value)}
               maxLength={200}
@@ -353,8 +314,8 @@ export function AdminConsole() {
               aria-label="备注"
               className={inputClass}
             />
-            <Button type="submit" variant="primary" disabled={creating} className="h-9">
-              {creating ? (
+            <Button type="submit" variant="primary" disabled={busyId !== null} className="h-9">
+              {busyId === "create" ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
               ) : (
                 <Plus className="h-3.5 w-3.5" />
@@ -363,7 +324,7 @@ export function AdminConsole() {
             </Button>
           </form>
 
-          {invites.length === 0 ? (
+          {inviteList.data && invites.length === 0 ? (
             <p className="px-4 py-6 text-center text-body-sm text-fg-3 sm:px-5">还没有生成过邀请。</p>
           ) : (
             <ul className="divide-y divide-line">
@@ -397,7 +358,7 @@ export function AdminConsole() {
                         <Button
                           variant="danger"
                           size="sm"
-                          disabled={busyId === invite.id}
+                          disabled={busyId !== null}
                           onClick={() => handleRevoke(invite)}
                         >
                           撤销
@@ -412,15 +373,7 @@ export function AdminConsole() {
         </Section>
       </main>
 
-      {toast && (
-        <div
-          role="status"
-          className="fixed bottom-6 left-1/2 z-50 flex max-w-[min(420px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-control bg-ink py-2.5 pr-3 pl-3.5 text-body-sm break-all text-white shadow-popover"
-        >
-          <Check className="h-3.5 w-3.5 shrink-0" />
-          <span>{toast}</span>
-        </div>
-      )}
+      {toast}
     </div>
   );
 }

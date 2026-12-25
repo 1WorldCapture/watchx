@@ -1,6 +1,6 @@
 "use client";
 
-import type { ProposalActionType, TopicSpec } from "@watchx/shared";
+import type { ProposalActionType, TopicProposalRecord } from "@watchx/shared";
 import {
   AlertTriangle,
   Archive,
@@ -15,11 +15,12 @@ import {
   Split,
 } from "lucide-react";
 import { useState } from "react";
-import { formatCadence, type TopicProposalItem } from "@/lib/api";
-import { Badge, Button, Tag } from "./ui";
+import { formatCadence } from "@/lib/api";
+import { SpecFields } from "./spec-fields";
+import { Badge, Button } from "./ui";
 
 interface ProposalCardProps {
-  proposal: TopicProposalItem;
+  proposal: TopicProposalRecord;
   onConfirm: (proposalId: string, runNow: boolean) => Promise<void>;
   onReject: (proposalId: string) => Promise<void>;
 }
@@ -33,57 +34,6 @@ const ACTION_META: Record<ProposalActionType, { label: string; Icon: typeof Laye
   update_schedule: { label: "调整周期", Icon: Clock },
   archive: { label: "归档主题", Icon: Archive },
 };
-
-function SpecFields({ spec, showCadence }: { spec: TopicSpec; showCadence: boolean }) {
-  return (
-    <dl className="mt-3 grid grid-cols-[64px_1fr] gap-x-3 gap-y-2 text-body-sm">
-      {spec.entities.length > 0 && (
-        <>
-          <dt className="text-fg-3">关注对象</dt>
-          <dd className="flex flex-wrap gap-1.5">
-            {spec.entities.map((e) => (
-              <Tag key={e} kind="entity">
-                {e}
-              </Tag>
-            ))}
-          </dd>
-        </>
-      )}
-      {spec.keywords.length > 0 && (
-        <>
-          <dt className="text-fg-3">关键词</dt>
-          <dd className="flex flex-wrap gap-1.5">
-            {spec.keywords.slice(0, 6).map((kw) => (
-              <Tag key={kw} kind="keyword">
-                #{kw}
-              </Tag>
-            ))}
-          </dd>
-        </>
-      )}
-      {spec.exclusions.length > 0 && (
-        <>
-          <dt className="text-fg-3">排除</dt>
-          <dd className="flex flex-wrap gap-1.5">
-            {spec.exclusions.map((ex) => (
-              <Tag key={ex} kind="exclude">
-                {ex}
-              </Tag>
-            ))}
-          </dd>
-        </>
-      )}
-      {showCadence && (
-        <>
-          <dt className="text-fg-3">周期</dt>
-          <dd className="text-fg">{formatCadence(spec.cadenceMinutes)}</dd>
-        </>
-      )}
-      <dt className="text-fg-3">何时汇报</dt>
-      <dd className="text-fg-2">{spec.updateCriteria}</dd>
-    </dl>
-  );
-}
 
 export function ProposalCard({ proposal, onConfirm, onReject }: ProposalCardProps) {
   const [busyMode, setBusyMode] = useState<"confirm" | "confirm_run" | "reject" | null>(null);
@@ -138,7 +88,7 @@ export function ProposalCard({ proposal, onConfirm, onReject }: ProposalCardProp
         <p className="text-title font-semibold text-fg">{proposal.diffSummary}</p>
         <p className="mt-1 text-body-sm text-fg-2">{proposal.payload.rationale}</p>
 
-        {specs.length === 1 && specs[0] && <SpecFields spec={specs[0]} showCadence />}
+        {specs.length === 1 && specs[0] && <SpecFields spec={specs[0]} preview showCadence />}
         {specs.length > 1 &&
           specs.map((spec, idx) => (
             <div key={`${proposal.id}-spec-${idx}`} className="mt-3 border-t border-line pt-3">
@@ -149,7 +99,7 @@ export function ProposalCard({ proposal, onConfirm, onReject }: ProposalCardProp
                   {formatCadence(spec.cadenceMinutes)}
                 </span>
               </div>
-              <SpecFields spec={spec} showCadence={false} />
+              <SpecFields spec={spec} preview />
             </div>
           ))}
 

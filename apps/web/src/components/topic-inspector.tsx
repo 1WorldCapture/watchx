@@ -1,15 +1,15 @@
 "use client";
 
-import type { TopicStatus } from "@watchx/shared";
+import type { TopicStatus, UsageSummary } from "@watchx/shared";
 import { Archive, Clock, Loader2, MinusCircle, X, XCircle } from "lucide-react";
 import {
   type AgentRunItem,
   formatCadence,
   formatRelativeTime,
   type TopicDetailResponse,
-  type UsageSummary,
 } from "@/lib/api";
-import { Badge, Button, Tag } from "./ui";
+import { SpecFields } from "./spec-fields";
+import { Badge, Button } from "./ui";
 
 interface TopicInspectorProps {
   selectedTopicId: string | null;
@@ -132,46 +132,7 @@ export function TopicInspector({
                 {detail.spec && (
                   <>
                     <p className="mt-1.5 text-body-sm text-fg-2">{detail.spec.goal}</p>
-                    <dl className="mt-3 grid grid-cols-[64px_1fr] gap-x-3 gap-y-2 text-body-sm">
-                      {detail.spec.entities.length > 0 && (
-                        <>
-                          <dt className="text-fg-3">关注对象</dt>
-                          <dd className="flex flex-wrap gap-1.5">
-                            {detail.spec.entities.map((e) => (
-                              <Tag key={e} kind="entity">
-                                {e}
-                              </Tag>
-                            ))}
-                          </dd>
-                        </>
-                      )}
-                      {detail.spec.keywords.length > 0 && (
-                        <>
-                          <dt className="text-fg-3">关键词</dt>
-                          <dd className="flex flex-wrap gap-1.5">
-                            {detail.spec.keywords.map((kw) => (
-                              <Tag key={kw} kind="keyword">
-                                #{kw}
-                              </Tag>
-                            ))}
-                          </dd>
-                        </>
-                      )}
-                      {detail.spec.exclusions.length > 0 && (
-                        <>
-                          <dt className="text-fg-3">排除</dt>
-                          <dd className="flex flex-wrap gap-1.5">
-                            {detail.spec.exclusions.map((ex) => (
-                              <Tag key={ex} kind="exclude">
-                                {ex}
-                              </Tag>
-                            ))}
-                          </dd>
-                        </>
-                      )}
-                      <dt className="text-fg-3">何时汇报</dt>
-                      <dd className="text-fg-2">{detail.spec.updateCriteria}</dd>
-                    </dl>
+                    <SpecFields spec={detail.spec} />
                   </>
                 )}
               </section>

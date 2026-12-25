@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { type BaseEvent, EventType } from "@ag-ui/core";
 import { EventEncoder } from "@ag-ui/encoder";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createRegistry, Harness, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import { type ConversationWatch, createRegistry, Harness, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
 import {
   type ActiveTopicRunContext,
   AgUiLiveStreamTracker,
@@ -21,11 +21,10 @@ import {
   type TopicProposalRecord,
   USER_TOPIC_SCHEDULER_TASK_NAME,
 } from "@watchx/agent-runtime";
+import { RUNTIME_CONFIG_KEYS } from "@watchx/shared";
+import type { ToolRouter } from "@watchx/tools";
 import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
-import { agentRuns } from "../db/schema.js";
 import type { Env } from "../env.js";
 import {
   D1RuntimeConfigService,
@@ -97,9 +96,12 @@ export class UserWorkspace extends DurableObject<Env> {
   private readonly runtimeConfigService = new D1RuntimeConfigService(this.env);
   private effectiveRuntimeConfig: ResolvedRuntimeConfig = resolveRuntimeConfigFromEnv(this.env);
   private cachedUserId: string | null = null;
-  private activeTopicRun: ActiveTopicRunContext | null = null;
-  private lastCompletedTopicCheck: { hasNewUpdate: boolean; updateId?: string; summary: string } | null =
-    null;
+  private masterRouter?: ToolRouter;
+  private topicQueue = Promise.resolve();
+  private activeTopicRun?: ActiveTopicRunContext & {
+    router?: ToolRouter;
+    completed?: { hasNewUpdate: boolean; summary: string };
+  };
 
   private readonly modelsBundle = createOpenAICompatibleModels({
     baseUrl: this.effectiveRuntimeConfig.LLM_BASE_URL,
@@ -115,38 +117,25 @@ export class UserWorkspace extends DurableObject<Env> {
       triggerTopicRunNow: (userId, topicId) => this.runTopicNow(userId, topicId),
       syncSchedule: (userId) => this.syncSchedule(userId),
     },
-    getToolRouter: () =>
-      createMeteredToolRouter(
-        this.env,
-        {
-          userId: this.requireUserId(),
-          topicId: null,
-          runId: null,
-        },
-        this.effectiveRuntimeConfig,
-      ),
+    getToolRouter: () => this.masterRouter ??= createMeteredToolRouter(
+      this.env, { userId: this.requireUserId() }, this.effectiveRuntimeConfig,
+    ),
   });
 
+  private requireTopicRun() {
+    if (!this.activeTopicRun) throw new Error("No active Topic Agent run context");
+    return this.activeTopicRun;
+  }
+
   private readonly topicExtension = createTopicExtension({
-    getRunContext: () => {
-      if (!this.activeTopicRun) {
-        throw new Error("No active Topic Agent run context");
-      }
-      return this.activeTopicRun;
-    },
+    getRunContext: () => this.requireTopicRun(),
     repo: this.topicService,
-    getToolRouter: () =>
-      createMeteredToolRouter(
-        this.env,
-        {
-          userId: this.activeTopicRun?.userId ?? this.requireUserId(),
-          topicId: this.activeTopicRun?.topicId ?? null,
-          runId: this.activeTopicRun?.runId ?? null,
-        },
-        this.effectiveRuntimeConfig,
-      ),
+    getToolRouter: () => {
+      const run = this.requireTopicRun();
+      return run.router ??= createMeteredToolRouter(this.env, run, this.effectiveRuntimeConfig);
+    },
     onCheckCompleted: (result) => {
-      this.lastCompletedTopicCheck = result;
+      this.requireTopicRun().completed = result;
     },
   });
 
@@ -201,6 +190,10 @@ export class UserWorkspace extends DurableObject<Env> {
   }
 
   private ensureOwnerUserId(userId: string): void {
+    const owner = this.ctx.id.name ?? this.cachedUserId;
+    if (owner && owner !== userId) {
+      throw new Error("UserWorkspace owner mismatch");
+    }
     if (this.cachedUserId === userId) return;
     this.cachedUserId = userId;
     this.ctx.storage.sql.exec(
@@ -230,6 +223,8 @@ export class UserWorkspace extends DurableObject<Env> {
 
   private async syncRuntimeConfig(): Promise<void> {
     const resolved = await this.runtimeConfigService.getEffectiveConfig();
+    if (RUNTIME_CONFIG_KEYS.every((key) => this.effectiveRuntimeConfig[key] === resolved[key])) return;
+    this.masterRouter = undefined;
     this.effectiveRuntimeConfig = resolved;
     applyOpenAICompatibleConfig(this.modelsBundle, {
       baseUrl: resolved.LLM_BASE_URL,
@@ -306,62 +301,15 @@ export class UserWorkspace extends DurableObject<Env> {
     const beforeEntries = await rootSession.messages();
     const lastBeforeId = beforeEntries[beforeEntries.length - 1]?.id;
 
-    const db = drizzle(this.env.DB);
-    const runId = crypto.randomUUID();
-    const startedAtMs = Date.now();
-
-    await db.insert(agentRuns).values({
-      id: runId,
-      userId,
-      topicId: null,
-      agentType: "master",
-      status: "running",
-      startedAt: new Date(startedAtMs).toISOString(),
-      finishedAt: null,
-      durationMs: 0,
-      hasNewUpdate: false,
-      errorMessage: null,
-    });
+    const run = await this.usageService.startRun(userId, null);
 
     try {
       const response = await rootSession.prompt(message, {
         operationId: requestId,
       });
 
-      const durationMs = Math.max(0, Date.now() - startedAtMs);
       const llmUsage = extractLlmUsageFromEntries(response.messages, lastBeforeId);
-
-      await db
-        .update(agentRuns)
-        .set({
-          status: response.status === "done" ? "succeeded" : "failed",
-          finishedAt: new Date().toISOString(),
-          durationMs,
-          errorMessage: response.status === "done" ? null : (response.reason ?? "unanswered"),
-        })
-        .where(eq(agentRuns.id, runId));
-
-      await this.usageService.recordRuntimeUsage({
-        userId,
-        topicId: null,
-        runId,
-        agentType: "master",
-        durationMs,
-      });
-
-      if (llmUsage) {
-        await this.usageService.recordLlmUsage({
-          userId,
-          topicId: null,
-          runId,
-          provider: llmUsage.provider,
-          model: llmUsage.model,
-          inputTokens: llmUsage.inputTokens,
-          cachedTokens: llmUsage.cachedTokens,
-          outputTokens: llmUsage.outputTokens,
-          durationMs,
-        });
-      }
+      await this.usageService.finishRun(run, response, llmUsage);
 
       const pendingProposals = await this.topicService.listPendingProposals(userId);
 
@@ -373,17 +321,7 @@ export class UserWorkspace extends DurableObject<Env> {
         pendingProposals,
       };
     } catch (err) {
-      const durationMs = Math.max(0, Date.now() - startedAtMs);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      await db
-        .update(agentRuns)
-        .set({
-          status: "failed",
-          finishedAt: new Date().toISOString(),
-          durationMs,
-          errorMessage: errMsg,
-        })
-        .where(eq(agentRuns.id, runId));
+      await this.usageService.failRun(run, err);
       throw err;
     }
   }
@@ -392,6 +330,14 @@ export class UserWorkspace extends DurableObject<Env> {
    * Executes one autonomous delta-monitoring check for a specific Topic Agent.
    */
   async runTopicNow(userId: string, topicId: string): Promise<TopicRunSummaryResult> {
+    // Manual, scheduler and chat invocations share one extension and its run budget.
+    // Enqueue before the first await, including session creation in the critical section.
+    const result = this.topicQueue.then(() => this.executeTopicRun(userId, topicId));
+    this.topicQueue = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private async executeTopicRun(userId: string, topicId: string): Promise<TopicRunSummaryResult> {
     this.ensureOwnerUserId(userId);
     await this.syncRuntimeConfig();
     if (!isPiModelConfigured(this.modelsBundle)) {
@@ -430,25 +376,9 @@ export class UserWorkspace extends DurableObject<Env> {
     const beforeEntries = await topicSession.messages();
     const lastBeforeId = beforeEntries[beforeEntries.length - 1]?.id;
 
-    const db = drizzle(this.env.DB);
-    const runId = crypto.randomUUID();
-    const startedAtMs = Date.now();
-
-    await db.insert(agentRuns).values({
-      id: runId,
-      userId,
-      topicId,
-      agentType: "topic",
-      status: "running",
-      startedAt: new Date(startedAtMs).toISOString(),
-      finishedAt: null,
-      durationMs: 0,
-      hasNewUpdate: false,
-      errorMessage: null,
-    });
-
+    const run = await this.usageService.startRun(userId, topicId);
+    const runId = run.id;
     this.activeTopicRun = { userId, topicId, runId };
-    this.lastCompletedTopicCheck = null;
 
     try {
       const promptText = buildTopicCheckPrompt(detail, runId);
@@ -460,12 +390,7 @@ export class UserWorkspace extends DurableObject<Env> {
         },
       });
 
-      const durationMs = Math.max(0, Date.now() - startedAtMs);
-      const completed = this.lastCompletedTopicCheck as {
-        hasNewUpdate: boolean;
-        updateId?: string;
-        summary: string;
-      } | null;
+      const completed = this.activeTopicRun.completed;
 
       // Ensure schedule advances even if model terminated without calling complete_topic_check
       if (!completed) {
@@ -479,57 +404,16 @@ export class UserWorkspace extends DurableObject<Env> {
           ? "Check finished without structured update."
           : `Check ended unanswered: ${response.reason ?? "unknown"}`);
 
-      await db
-        .update(agentRuns)
-        .set({
-          status: response.status === "done" ? "succeeded" : "failed",
-          finishedAt: new Date().toISOString(),
-          durationMs,
-          hasNewUpdate,
-          errorMessage: response.status === "done" ? null : (response.reason ?? "unanswered"),
-        })
-        .where(eq(agentRuns.id, runId));
-
-      await this.usageService.recordRuntimeUsage({
-        userId,
-        topicId,
-        runId,
-        agentType: "topic",
-        durationMs,
-      });
-
       const llmUsage = extractLlmUsageFromEntries(response.messages, lastBeforeId);
-      if (llmUsage) {
-        await this.usageService.recordLlmUsage({
-          userId,
-          topicId,
-          runId,
-          provider: llmUsage.provider,
-          model: llmUsage.model,
-          inputTokens: llmUsage.inputTokens,
-          cachedTokens: llmUsage.cachedTokens,
-          outputTokens: llmUsage.outputTokens,
-          durationMs,
-        });
-      }
+      await this.usageService.finishRun(run, response, llmUsage, hasNewUpdate);
 
       return { runId, hasNewUpdate, summary };
     } catch (err) {
-      const durationMs = Math.max(0, Date.now() - startedAtMs);
-      const errMsg = err instanceof Error ? err.message : String(err);
+      await this.usageService.failRun(run, err);
       await this.topicService.touchTopicScheduleAfterFallback(userId, topicId);
-      await db
-        .update(agentRuns)
-        .set({
-          status: "failed",
-          finishedAt: new Date().toISOString(),
-          durationMs,
-          errorMessage: errMsg,
-        })
-        .where(eq(agentRuns.id, runId));
       throw err;
     } finally {
-      this.activeTopicRun = null;
+      this.activeTopicRun = undefined;
     }
   }
 
@@ -677,22 +561,7 @@ export class UserWorkspace extends DurableObject<Env> {
     const beforeEntries = await rootSession.messages();
     const lastBeforeId = beforeEntries[beforeEntries.length - 1]?.id;
 
-    const db = drizzle(this.env.DB);
-    const dbRunId = crypto.randomUUID();
-    const startedAtMs = Date.now();
-
-    await db.insert(agentRuns).values({
-      id: dbRunId,
-      userId,
-      topicId: null,
-      agentType: "master",
-      status: "running",
-      startedAt: new Date(startedAtMs).toISOString(),
-      finishedAt: null,
-      durationMs: 0,
-      hasNewUpdate: false,
-      errorMessage: null,
-    });
+    const run = await this.usageService.startRun(userId, null);
 
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const writer = writable.getWriter();
@@ -706,10 +575,10 @@ export class UserWorkspace extends DurableObject<Env> {
     };
 
     const runPipeline = (async () => {
-      const watch = await rootSession.watch();
-      const tracker = new AgUiLiveStreamTracker(runId, watch.value.entries);
-
+      let watch: ConversationWatch | undefined;
       try {
+        watch = await rootSession.watch();
+        const tracker = new AgUiLiveStreamTracker(runId, watch.value.entries);
         await writeEvent({
           type: EventType.RUN_STARTED,
           threadId,
@@ -730,6 +599,7 @@ export class UserWorkspace extends DurableObject<Env> {
         const settled = await rootSession.wait(receipt.operationId, request.signal);
 
         await watch.stop();
+        watch = undefined;
 
         const finalEntries = await rootSession.messages();
         const trailingEvents = tracker.flushFinal(finalEntries);
@@ -737,40 +607,8 @@ export class UserWorkspace extends DurableObject<Env> {
           await writeEvent(ev);
         }
 
-        const durationMs = Math.max(0, Date.now() - startedAtMs);
         const llmUsage = extractLlmUsageFromEntries(finalEntries, lastBeforeId);
-
-        await db
-          .update(agentRuns)
-          .set({
-            status: settled.status === "done" ? "succeeded" : "failed",
-            finishedAt: new Date().toISOString(),
-            durationMs,
-            errorMessage: settled.status === "done" ? null : (settled.reason ?? "unanswered"),
-          })
-          .where(eq(agentRuns.id, dbRunId));
-
-        await this.usageService.recordRuntimeUsage({
-          userId,
-          topicId: null,
-          runId: dbRunId,
-          agentType: "master",
-          durationMs,
-        });
-
-        if (llmUsage) {
-          await this.usageService.recordLlmUsage({
-            userId,
-            topicId: null,
-            runId: dbRunId,
-            provider: llmUsage.provider,
-            model: llmUsage.model,
-            inputTokens: llmUsage.inputTokens,
-            cachedTokens: llmUsage.cachedTokens,
-            outputTokens: llmUsage.outputTokens,
-            durationMs,
-          });
-        }
+        await this.usageService.finishRun(run, settled, llmUsage);
 
         const pendingProposals = await this.topicService.listPendingProposals(userId);
         await writeEvent({
@@ -795,20 +633,9 @@ export class UserWorkspace extends DurableObject<Env> {
           } as BaseEvent);
         }
       } catch (err) {
-        await watch.stop().catch(() => undefined);
-        const durationMs = Math.max(0, Date.now() - startedAtMs);
+        await watch?.stop().catch(() => undefined);
         const errMsg = err instanceof Error ? err.message : String(err);
-
-        await db
-          .update(agentRuns)
-          .set({
-            status: "failed",
-            finishedAt: new Date().toISOString(),
-            durationMs,
-            errorMessage: errMsg,
-          })
-          .where(eq(agentRuns.id, dbRunId))
-          .catch(() => undefined);
+        await this.usageService.failRun(run, err).catch(() => undefined);
 
         await writeEvent({
           type: EventType.RUN_ERROR,

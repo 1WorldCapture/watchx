@@ -1,64 +1,28 @@
 import type {
-  ProposalActionType,
+  AppliedProposalResult,
+  CreateInviteRequest,
+  InviteItem,
   RegistrationMode,
   RuntimeConfigResponse,
   TestLlmConfigRequest,
   TestLlmConfigResponse,
   TopicPortfolioItem,
-  TopicProposalPayload,
+  TopicProposalRecord,
   TopicSpec,
   TopicStatus,
-  UpdateImportance,
+  TopicUpdate,
   UpdateRuntimeConfigRequest,
-  UpdateSource,
+  UsageSummary,
   UserProfile,
+  WaitlistItem,
 } from "@watchx/shared";
 
-export interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  timestamp: number;
-  toolNames?: string[];
-}
-
-export interface TopicProposalItem {
-  id: string;
-  userId: string;
-  actionType: ProposalActionType;
-  payload: TopicProposalPayload;
-  diffSummary: string;
-  status: "pending" | "confirmed" | "rejected" | "expired";
-  createdAt: string;
-  resolvedAt: string | null;
-}
-
-export interface ChatHistoryResponse {
-  messages: ChatMessage[];
-  pendingProposals: TopicProposalItem[];
+export interface ChatSnapshot {
+  pendingProposals: TopicProposalRecord[];
   llmConfigured: boolean;
 }
 
-export interface SendChatResponse {
-  reply: string;
-  status: "done" | "unanswered";
-  reason?: string;
-  messages: ChatMessage[];
-  pendingProposals: TopicProposalItem[];
-}
-
-export interface FeedUpdateItem {
-  id: string;
-  topicId: string;
-  topicTitle?: string;
-  runId: string | null;
-  title: string;
-  summaryMd: string;
-  importance: UpdateImportance;
-  sources: UpdateSource[];
-  isRead: boolean;
-  createdAt: string;
-}
+export type FeedUpdateItem = TopicUpdate & { topicTitle?: string };
 
 export interface AgentRunItem {
   id: string;
@@ -85,26 +49,8 @@ export interface TopicDetailResponse {
   runs: AgentRunItem[];
 }
 
-export interface UsageSummary {
-  totalCredits: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  totalToolUnits: number;
-  totalDurationMs: number;
-  eventCount: number;
-}
-
-export interface ConfirmProposalResponse {
-  proposalId: string;
-  actionType: ProposalActionType;
-  affectedTopicIds: string[];
-  summary: string;
-  initialRun?: {
-    topicId: string;
-    runId: string;
-    hasNewUpdate: boolean;
-    summary: string;
-  } | null;
+export interface ConfirmProposalResponse extends AppliedProposalResult {
+  initialRun: (TriggerTopicRunResponse & { topicId: string }) | null;
 }
 
 export interface TriggerTopicRunResponse {
@@ -122,22 +68,24 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     },
   });
 
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
     throw new Error(data.error ?? `请求失败 (HTTP ${res.status})`);
   }
-  return data;
+  return res.json();
 }
 
-export async function fetchCurrentUser(): Promise<UserProfile | null> {
-  const res = await fetch("/api/auth/me");
-  if (!res.ok) return null;
+export async function fetchCurrentUser(signal: AbortSignal): Promise<UserProfile | null> {
+  const res = await fetch("/api/auth/me", { signal });
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(`无法读取登录状态 (HTTP ${res.status})`);
   const data = (await res.json()) as { user: UserProfile };
   return data.user;
 }
 
 export async function logoutUser(): Promise<void> {
-  await fetch("/api/auth/logout", { method: "POST" });
+  const res = await fetch("/api/auth/logout", { method: "POST" });
+  if (!res.ok && res.status !== 401) throw new Error(`退出登录失败 (HTTP ${res.status})`);
 }
 
 export async function fetchRegistrationMode(): Promise<RegistrationMode> {
@@ -150,26 +98,6 @@ export async function joinWaitlist(email: string, note?: string): Promise<void> 
     method: "POST",
     body: JSON.stringify({ email, note }),
   });
-}
-
-export interface InviteItem {
-  id: string;
-  code: string;
-  email: string | null;
-  note: string;
-  createdAt: string;
-  usedAt: string | null;
-  usedByEmail: string | null;
-  revokedAt: string | null;
-}
-
-export interface WaitlistItem {
-  id: string;
-  email: string;
-  note: string;
-  createdAt: string;
-  status: "waiting" | "invited" | "registered";
-  inviteCode: string | null;
 }
 
 export async function fetchAdminSettings(): Promise<RegistrationMode> {
@@ -212,7 +140,7 @@ export async function fetchInvites(): Promise<InviteItem[]> {
   return data.invites;
 }
 
-export async function createInvite(input: { email?: string; note?: string }): Promise<InviteItem> {
+export async function createInvite(input: CreateInviteRequest): Promise<InviteItem> {
   const data = await apiJson<{ invite: InviteItem }>("/api/admin/invites", {
     method: "POST",
     body: JSON.stringify(input),
@@ -233,27 +161,18 @@ export function inviteLink(code: string): string {
   return `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
 }
 
-export async function fetchChatHistory(): Promise<ChatHistoryResponse> {
-  return apiJson<ChatHistoryResponse>("/api/chat/history");
+export async function fetchChatSnapshot(signal: AbortSignal): Promise<ChatSnapshot> {
+  const { pendingProposals, llmConfigured } = await apiJson<ChatSnapshot>("/api/chat/history", { signal });
+  return { pendingProposals, llmConfigured };
 }
 
-export async function sendChatMessage(
-  message: string,
-  requestId?: string,
-): Promise<SendChatResponse> {
-  return apiJson<SendChatResponse>("/api/chat/messages", {
-    method: "POST",
-    body: JSON.stringify({ message, requestId }),
-  });
-}
-
-export async function fetchTopics(): Promise<TopicPortfolioItem[]> {
-  const data = await apiJson<{ topics: TopicPortfolioItem[] }>("/api/topics");
+export async function fetchTopics(signal: AbortSignal): Promise<TopicPortfolioItem[]> {
+  const data = await apiJson<{ topics: TopicPortfolioItem[] }>("/api/topics", { signal });
   return data.topics;
 }
 
-export async function fetchTopicDetail(topicId: string): Promise<TopicDetailResponse> {
-  return apiJson<TopicDetailResponse>(`/api/topics/${encodeURIComponent(topicId)}`);
+export async function fetchTopicDetail(topicId: string, signal: AbortSignal): Promise<TopicDetailResponse> {
+  return apiJson<TopicDetailResponse>(`/api/topics/${encodeURIComponent(topicId)}`, { signal });
 }
 
 export async function confirmTopicProposal(
@@ -298,8 +217,8 @@ export async function triggerTopicRun(topicId: string): Promise<TriggerTopicRunR
   );
 }
 
-export async function fetchFeedUpdates(): Promise<FeedUpdateItem[]> {
-  const data = await apiJson<{ updates: FeedUpdateItem[] }>("/api/updates");
+export async function fetchFeedUpdates(signal: AbortSignal): Promise<FeedUpdateItem[]> {
+  const data = await apiJson<{ updates: FeedUpdateItem[] }>("/api/updates", { signal });
   return data.updates;
 }
 
@@ -309,8 +228,8 @@ export async function markUpdateAsRead(updateId: string): Promise<void> {
   });
 }
 
-export async function fetchUsageSummary(): Promise<UsageSummary> {
-  const data = await apiJson<{ usage: UsageSummary }>("/api/usage/summary");
+export async function fetchUsageSummary(signal: AbortSignal): Promise<UsageSummary> {
+  const data = await apiJson<{ usage: UsageSummary }>("/api/usage/summary", { signal });
   return data.usage;
 }
 
