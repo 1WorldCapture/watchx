@@ -242,6 +242,9 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 1.11.0
         version: 1.11.0
+      '@watchx/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
       '@watchx/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -276,6 +279,34 @@ importers:
       wrangler:
         specifier: 4.177.0
         version: 4.177.0(@types/node@26.6.12)(vitest@4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.16)(yaml@2.9.1)))
+
+  packages/agent-runtime:
+    dependencies:
+      '@earendil-works/chord':
+        specifier: 1.11.0
+        version: 1.11.0(esbuild@0.28.2)(react@19.3.1)(ws@8.23.4)
+      '@earendil-works/pi-ai':
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/hash-node@4.5.2)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.13.1)(ws@8.23.4)(zod@4.6.7)
+      '@earendil-works/pi-durable':
+        specifier: 1.11.0
+        version: 1.11.0(@smithy/hash-node@4.5.2)(@smithy/signature-v4@5.7.6)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@10.2.2))(react@19.3.1)(supports-color@10.2.2)(undici@8.13.1)(ws@8.23.4)(zod@4.6.7)
+      '@earendil-works/pi-schema':
+        specifier: 1.11.0
+        version: 1.11.0
+      '@watchx/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@watchx/tools':
+        specifier: workspace:*
+        version: link:../tools
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.0
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.46.0)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/shared:
     dependencies:

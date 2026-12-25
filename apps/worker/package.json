@@ -18,6 +18,7 @@
     "@earendil-works/pi-ai": "1.11.0",
     "@earendil-works/pi-durable": "1.11.0",
     "@earendil-works/pi-schema": "1.11.0",
+    "@watchx/agent-runtime": "workspace:*",
     "@watchx/shared": "workspace:*",
     "@watchx/tools": "workspace:*",
     "agents": "0.38.1",
