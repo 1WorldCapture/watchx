@@ -3,6 +3,7 @@ import { requireAuth } from "./auth/middleware.js";
 import type { AppVariables, Env } from "./env.js";
 import { authRoutes } from "./routes/auth.js";
 import { chatRoutes } from "./routes/chat.js";
+import { copilotkitRoutes } from "./routes/copilotkit.js";
 import { feedRoutes, topicRoutes } from "./routes/topics.js";
 
 export { UserWorkspace } from "./workspace/user-workspace.js";
@@ -20,6 +21,7 @@ app.get("/healthz", (c) => {
 
 app.route("/api/auth", authRoutes);
 app.route("/api/chat", chatRoutes);
+app.route("/api/copilotkit", copilotkitRoutes);
 app.route("/api/topics", topicRoutes);
 app.route("/api", feedRoutes);
 

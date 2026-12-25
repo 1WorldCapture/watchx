@@ -238,3 +238,193 @@ describe("buildTopicCheckPrompt", () => {
     expect(prompt).toContain("complete_topic_check");
   });
 });
+
+describe("createWebTools per-run budget guard", () => {
+  it("enforces maxSearches and resets when runKey changes", async () => {
+    const searchMock = vi.fn(async (req: { query: string }) => ({
+      provider: "mock",
+      query: req.query,
+      results: [{ position: 1, title: "T", url: "https://example.com", snippet: "S" }],
+    }));
+    const fetchMock = vi.fn(async () => ({ provider: "mock", results: [], errors: [] }));
+    let currentRun = "run-1";
+
+    const [webSearch] = (await import("../tools/web-tools.js")).createWebTools({
+      getToolRouter: () => ({ search: searchMock, fetch: fetchMock }) as never,
+      budget: {
+        getRunKey: () => currentRun,
+        maxSearches: 2,
+        maxFetches: 1,
+        exhaustedInstruction: "Call complete_topic_check now.",
+      },
+    });
+
+    const ctx = { abortSignal: new AbortController().signal } as never;
+    const r1 = await webSearch.execute({ query: "q1" }, {} as never, ctx);
+    const r2 = await webSearch.execute({ query: "q2" }, {} as never, ctx);
+    const r3 = await webSearch.execute({ query: "q3" }, {} as never, ctx);
+
+    expect(searchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse((r1.output?.[0] as { text: string }).text).budgetRemaining).toBe(1);
+    expect(JSON.parse((r2.output?.[0] as { text: string }).text).budgetRemaining).toBe(0);
+    const blocked = JSON.parse((r3.output?.[0] as { text: string }).text);
+    expect(blocked.budgetReached).toBe(true);
+    expect(blocked.instruction).toBe("Call complete_topic_check now.");
+
+    currentRun = "run-2";
+    await webSearch.execute({ query: "q4" }, {} as never, ctx);
+    expect(searchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("AG-UI projection & AgUiLiveStreamTracker", () => {
+  it("projects user, assistant tool calls, and tool results into AG-UI messages", async () => {
+    const { projectEntriesToAgUiMessages } = await import("../ag-ui/project-agui.js");
+    const entries = [
+      {
+        id: "e1",
+        conversationId: "1",
+        kind: "pi.user",
+        createdAt: 1000,
+        model: [{ role: "user", content: "Track NVIDIA" }],
+      },
+      {
+        id: "e2",
+        conversationId: "1",
+        kind: "pi.assistant",
+        createdAt: 1100,
+        model: [
+          {
+            role: "assistant",
+            content: [
+              { type: "text", text: "Let me check your topics." },
+              { type: "toolCall", id: "call-1", name: "find_similar_topics", arguments: { query: "NVIDIA" } },
+            ],
+          },
+        ],
+      },
+      {
+        id: "e3",
+        conversationId: "1",
+        kind: "pi.tool_result",
+        createdAt: 1200,
+        model: [
+          {
+            role: "toolResult",
+            toolCallId: "call-1",
+            toolName: "find_similar_topics",
+            content: [{ type: "text", text: "[]" }],
+          },
+        ],
+      },
+    ] as unknown as EntryRecord[];
+
+    const projected = projectEntriesToAgUiMessages(entries);
+    expect(projected).toHaveLength(3);
+    expect(projected[0]).toMatchObject({ role: "user", content: "Track NVIDIA" });
+    expect(projected[1]).toMatchObject({
+      role: "assistant",
+      content: "Let me check your topics.",
+      toolCalls: [
+        {
+          id: "call-1",
+          type: "function",
+          function: { name: "find_similar_topics", arguments: '{"query":"NVIDIA"}' },
+        },
+      ],
+    });
+    expect(projected[2]).toMatchObject({
+      role: "tool",
+      toolCallId: "call-1",
+      content: "[]",
+    });
+  });
+
+  it("streams incremental text deltas and tool lifecycles without duplication", async () => {
+    const { AgUiLiveStreamTracker } = await import("../ag-ui/project-agui.js");
+    const { EventType } = await import("@ag-ui/core");
+
+    const tracker = new AgUiLiveStreamTracker("run-42", []);
+
+    // Partial chunk 1
+    const ev1 = tracker.ingestView({
+      conversation: {} as never,
+      entries: [],
+      docs: {
+        "pi.live": {
+          run: { taskId: "t1", inputs: [], turns: 0 },
+          generation: {
+            attempt: 1,
+            message: { role: "assistant", content: [{ type: "text", text: "Hello " }] },
+          },
+        },
+      },
+    } as never);
+    expect(ev1.map((e) => e.type)).toEqual([
+      EventType.TEXT_MESSAGE_START,
+      EventType.TEXT_MESSAGE_CONTENT,
+    ]);
+    expect((ev1[1] as unknown as { delta: string }).delta).toBe("Hello ");
+
+    // Partial chunk 2
+    const ev2 = tracker.ingestView({
+      conversation: {} as never,
+      entries: [],
+      docs: {
+        "pi.live": {
+          run: { taskId: "t1", inputs: [], turns: 0 },
+          generation: {
+            attempt: 1,
+            message: { role: "assistant", content: [{ type: "text", text: "Hello world!" }] },
+          },
+        },
+      },
+    } as never);
+    expect(ev2.map((e) => e.type)).toEqual([EventType.TEXT_MESSAGE_CONTENT]);
+    expect((ev2[0] as unknown as { delta: string }).delta).toBe("world!");
+
+    // Final committed entry with trailing punctuation and a tool call
+    const finalEntries = [
+      {
+        id: "e10",
+        conversationId: "1",
+        kind: "pi.assistant",
+        createdAt: 2000,
+        model: [
+          {
+            role: "assistant",
+            content: [
+              { type: "text", text: "Hello world! Checking..." },
+              { type: "toolCall", id: "tc-9", name: "web_search", arguments: { query: "AI" } },
+            ],
+          },
+        ],
+      },
+      {
+        id: "e11",
+        conversationId: "1",
+        kind: "pi.tool_result",
+        createdAt: 2100,
+        model: [
+          {
+            role: "toolResult",
+            toolCallId: "tc-9",
+            toolName: "web_search",
+            content: [{ type: "text", text: '{"results":[]}' }],
+          },
+        ],
+      },
+    ] as unknown as EntryRecord[];
+
+    const evFinal = tracker.flushFinal(finalEntries);
+    expect(evFinal.map((e) => e.type)).toEqual([
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_END,
+      EventType.TOOL_CALL_START,
+      EventType.TOOL_CALL_ARGS,
+      EventType.TOOL_CALL_END,
+      EventType.TOOL_CALL_RESULT,
+    ]);
+    expect((evFinal[0] as unknown as { delta: string }).delta).toBe(" Checking...");
+  });
+});

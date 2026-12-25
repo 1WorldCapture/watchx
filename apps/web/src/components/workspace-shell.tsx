@@ -1,5 +1,6 @@
 "use client";
 
+import { CopilotKitProvider, type Message as AgUiMessage } from "@copilotkit/react-core/v2";
 import type { TopicPortfolioItem, TopicStatus, UserProfile } from "@watchx/shared";
 import {
   Activity,
@@ -15,7 +16,6 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
-  type ChatMessage,
   confirmTopicProposal,
   fetchChatHistory,
   fetchCurrentUser,
@@ -27,7 +27,6 @@ import {
   logoutUser,
   markUpdateAsRead,
   rejectTopicProposal,
-  sendChatMessage,
   type FeedUpdateItem,
   type TopicDetailResponse,
   type TopicProposalItem,
@@ -42,6 +41,14 @@ import { UpdatesFeed } from "./updates-feed";
 
 type ActiveView = "chat" | "topics" | "feed";
 
+/**
+ * PiHarness stores the full conversation durably inside the user's Durable Object,
+ * so each AG-UI run only needs the newest user message.
+ */
+function latestUserMessageFilter(messages: AgUiMessage[]): AgUiMessage[] {
+  return messages.length > 0 ? messages.slice(-1) : messages;
+}
+
 export function WorkspaceShell() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -50,10 +57,8 @@ export function WorkspaceShell() {
   const [updates, setUpdates] = useState<FeedUpdateItem[]>([]);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
 
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [pendingProposals, setPendingProposals] = useState<TopicProposalItem[]>([]);
   const [llmConfigured, setLlmConfigured] = useState(true);
-  const [loadingChat, setLoadingChat] = useState(false);
 
   const [activeView, setActiveView] = useState<ActiveView>("chat");
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
@@ -71,21 +76,20 @@ export function WorkspaceShell() {
     }, 4_000);
   }, []);
 
-  const loadSelectedTopicDetail = useCallback(async (topicId: string) => {
-    setLoadingTopicDetail(true);
+  const loadSelectedTopicDetail = useCallback(async (topicId: string, silent = false) => {
+    if (!silent) setLoadingTopicDetail(true);
     try {
       const detail = await fetchTopicDetail(topicId);
       setTopicDetail(detail);
     } catch {
-      setTopicDetail(null);
+      if (!silent) setTopicDetail(null);
     } finally {
-      setLoadingTopicDetail(false);
+      if (!silent) setLoadingTopicDetail(false);
     }
   }, []);
 
-  const loadWorkspaceData = useCallback(async () => {
-    setRefreshing(true);
-    setLoadingChat(true);
+  const loadWorkspaceData = useCallback(async (silent = false) => {
+    if (!silent) setRefreshing(true);
     try {
       const [topicsData, updatesData, usageData, chatData] = await Promise.all([
         fetchTopics().catch(() => [] as TopicPortfolioItem[]),
@@ -99,13 +103,11 @@ export function WorkspaceShell() {
       setUsage(usageData);
 
       if (chatData) {
-        setChatMessages(chatData.messages);
         setPendingProposals(chatData.pendingProposals);
         setLlmConfigured(chatData.llmConfigured);
       }
     } finally {
-      setRefreshing(false);
-      setLoadingChat(false);
+      if (!silent) setRefreshing(false);
     }
   }, []);
 
@@ -136,56 +138,72 @@ export function WorkspaceShell() {
     void loadSelectedTopicDetail(selectedTopicId);
   }, [selectedTopicId, loadSelectedTopicDetail]);
 
+  // Auto-poll every 3s while the selected Topic has an active running/queued background check
+  const hasActiveTopicRun = Boolean(
+    topicDetail?.runs.some((r) => r.status === "running" || r.status === "queued"),
+  );
+  useEffect(() => {
+    if (!selectedTopicId || !hasActiveTopicRun) return;
+    const timer = setInterval(() => {
+      void loadSelectedTopicDetail(selectedTopicId, true);
+      void loadWorkspaceData(true);
+    }, 3_000);
+    return () => clearInterval(timer);
+  }, [selectedTopicId, hasActiveTopicRun, loadSelectedTopicDetail, loadWorkspaceData]);
+
+  const handleSyncProposals = useCallback(
+    (proposals: TopicProposalItem[], configured?: boolean) => {
+      setPendingProposals(proposals);
+      if (typeof configured === "boolean") {
+        setLlmConfigured(configured);
+      }
+    },
+    [],
+  );
+
+  const handleMasterRunFinished = useCallback(() => {
+    void Promise.all([
+      fetchTopics().then(setTopics).catch(() => undefined),
+      fetchUsageSummary().then(setUsage).catch(() => undefined),
+    ]);
+  }, []);
+
   async function handleLogout() {
     await logoutUser();
     setUser(null);
     setTopics([]);
     setUpdates([]);
     setUsage(null);
-    setChatMessages([]);
     setPendingProposals([]);
     setSelectedTopicId(null);
     setTopicDetail(null);
   }
 
-  async function handleSendChat(message: string) {
-    const requestId =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `msg-${Date.now()}`;
+  const handleConfirmProposal = useCallback(
+    async (proposalId: string, runNow: boolean) => {
+      const result = await confirmTopicProposal(proposalId, { runNow });
+      setPendingProposals((prev) => prev.filter((p) => p.id !== proposalId));
+      await loadWorkspaceData();
 
-    const res = await sendChatMessage(message, requestId);
-    setChatMessages(res.messages);
-    setPendingProposals(res.pendingProposals);
+      if (result.affectedTopicIds[0]) {
+        setSelectedTopicId(result.affectedTopicIds[0]);
+        setActiveView("topics");
+      }
 
-    // Master Agent may have inspected/updated topics or recorded usage
-    const [topicsData, usageData] = await Promise.all([
-      fetchTopics().catch(() => topics),
-      fetchUsageSummary().catch(() => usage),
-    ]);
-    setTopics(topicsData);
-    setUsage(usageData);
-  }
+      const runNote = result.initialRun ? ` · 首次巡检：${result.initialRun.summary}` : "";
+      showToast(`${result.summary}${runNote}`);
+    },
+    [loadWorkspaceData, showToast],
+  );
 
-  async function handleConfirmProposal(proposalId: string, runNow: boolean) {
-    const result = await confirmTopicProposal(proposalId, { runNow });
-    setPendingProposals((prev) => prev.filter((p) => p.id !== proposalId));
-    await loadWorkspaceData();
-
-    if (result.affectedTopicIds[0]) {
-      setSelectedTopicId(result.affectedTopicIds[0]);
-      setActiveView("topics");
-    }
-
-    const runNote = result.initialRun ? ` · 首次巡检：${result.initialRun.summary}` : "";
-    showToast(`${result.summary}${runNote}`);
-  }
-
-  async function handleRejectProposal(proposalId: string) {
-    await rejectTopicProposal(proposalId);
-    setPendingProposals((prev) => prev.filter((p) => p.id !== proposalId));
-    showToast("已取消该变更提案");
-  }
+  const handleRejectProposal = useCallback(
+    async (proposalId: string) => {
+      await rejectTopicProposal(proposalId);
+      setPendingProposals((prev) => prev.filter((p) => p.id !== proposalId));
+      showToast("已取消该变更提案");
+    },
+    [showToast],
+  );
 
   async function handleTriggerTopicRun(topicId: string): Promise<string> {
     const res = await triggerTopicRun(topicId);
@@ -385,210 +403,231 @@ export function WorkspaceShell() {
     </div>
   );
 
-  return (
-    <div className="flex h-dvh w-full overflow-hidden bg-slate-50">
-      {/* Desktop (>=1024px) & Tablet (>=768px) Left Navigation / Topics Column */}
-      <aside className="hidden w-72 shrink-0 border-r border-slate-200 bg-white md:block">
-        {sidebarContent}
-      </aside>
+  const showingChat = activeView === "chat" && !selectedTopic;
 
-      {/* Center Primary Pane (Mobile full-width / Tablet right / Desktop middle) */}
-      <main className="flex min-w-0 flex-1 flex-col bg-white pb-16 md:pb-0">
-        <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            {selectedTopic && (
+  return (
+    <CopilotKitProvider
+      runtimeUrl="/api/copilotkit"
+      agentId="watchx_master"
+      credentials="include"
+      messageFilter={latestUserMessageFilter}
+      enableInspector={false}
+    >
+      <div className="flex h-dvh w-full overflow-hidden bg-slate-50">
+        {/* Desktop (>=1024px) & Tablet (>=768px) Left Navigation / Topics Column */}
+        <aside className="hidden w-72 shrink-0 border-r border-slate-200 bg-white md:block">
+          {sidebarContent}
+        </aside>
+
+        {/* Center Primary Pane (Mobile full-width / Tablet right / Desktop middle) */}
+        <main className="flex min-w-0 flex-1 flex-col bg-white pb-16 md:pb-0">
+          <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2">
+              {selectedTopic && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTopicId(null)}
+                  className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 md:hidden"
+                  aria-label="返回主题列表"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+              )}
+              <Sparkles className="h-4 w-4 shrink-0 text-slate-700" />
+              <h2 className="truncate text-sm font-semibold text-slate-900">
+                {selectedTopic
+                  ? selectedTopic.title
+                  : activeView === "feed"
+                    ? "全部主题最新进展"
+                    : activeView === "topics"
+                      ? "我的关注主题"
+                      : "WatchX 主助手"}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setSelectedTopicId(null)}
-                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 md:hidden"
-                aria-label="返回主题列表"
+                disabled={refreshing}
+                onClick={() => {
+                  void loadWorkspaceData();
+                  if (selectedTopicId) void loadSelectedTopicDetail(selectedTopicId);
+                }}
+                title="刷新数据"
+                className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40"
               >
-                <ChevronLeft className="h-4 w-4" />
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
               </button>
-            )}
-            <Sparkles className="h-4 w-4 shrink-0 text-slate-700" />
-            <h2 className="truncate text-sm font-semibold text-slate-900">
-              {selectedTopic
-                ? selectedTopic.title
-                : activeView === "feed"
-                  ? "全部主题最新进展"
-                  : activeView === "topics"
-                    ? "我的关注主题"
-                    : "WatchX 主助手"}
-            </h2>
-          </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={refreshing}
-              onClick={() => {
-                void loadWorkspaceData();
-                if (selectedTopicId) void loadSelectedTopicDetail(selectedTopicId);
-              }}
-              title="刷新数据"
-              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setInspectorOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 lg:hidden"
-            >
-              <PanelRight className="h-3.5 w-3.5" />
-              详情
-            </button>
-          </div>
-        </header>
-
-        {toast && (
-          <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-800">
-            {toast}
-          </div>
-        )}
-
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          {activeView === "topics" && !selectedTopic ? (
-            <div className="space-y-2.5">
-              {topics.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-500">
-                  暂无关注主题，去「对话」标签页告诉主助手你想追踪的内容。
-                </div>
-              ) : (
-                topics.map((topic) => (
-                  <button
-                    key={topic.id}
-                    type="button"
-                    onClick={() => setSelectedTopicId(topic.id)}
-                    className="w-full rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-400"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900">{topic.title}</span>
-                      {topic.unreadCount > 0 && (
-                        <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                          {topic.unreadCount} 未读
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 text-xs text-slate-600">{topic.summary}</p>
-                    <div className="mt-2 text-[11px] text-slate-400">
-                      {formatCadence(topic.cadenceMinutes)} · {topic.status} · v
-                      {topic.currentSpecVersion}
-                    </div>
-                  </button>
-                ))
-              )}
+              <button
+                type="button"
+                onClick={() => setInspectorOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 lg:hidden"
+              >
+                <PanelRight className="h-3.5 w-3.5" />
+                详情
+              </button>
             </div>
-          ) : activeView === "feed" || selectedTopic ? (
-            <UpdatesFeed
-              updates={displayedUpdates}
-              selectedTopic={selectedTopic}
-              onMarkRead={handleMarkRead}
-              onTriggerRun={handleTriggerTopicRun}
-              onToggleStatus={handleChangeTopicStatus}
-            />
-          ) : (
+          </header>
+
+          {toast && (
+            <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-800">
+              {toast}
+            </div>
+          )}
+
+          {/* Master Chat Pane stays mounted so active AG-UI streams persist across tab switches */}
+          <div
+            className={
+              showingChat
+                ? "min-h-0 flex-1 overflow-hidden p-3 sm:p-5"
+                : "hidden"
+            }
+          >
             <MasterChatPane
+              userId={user.id}
               displayName={user.displayName}
-              messages={chatMessages}
               pendingProposals={pendingProposals}
               llmConfigured={llmConfigured}
-              loadingHistory={loadingChat}
-              onSendMessage={handleSendChat}
+              onSyncProposals={handleSyncProposals}
+              onRunFinished={handleMasterRunFinished}
               onConfirmProposal={handleConfirmProposal}
               onRejectProposal={handleRejectProposal}
             />
-          )}
-        </div>
-      </main>
-
-      {/* Desktop (>=1024px) Right Inspector Column */}
-      <aside className="hidden w-80 shrink-0 border-l border-slate-200 bg-white lg:block">
-        <TopicInspector
-          selectedTopicId={selectedTopicId}
-          detail={topicDetail}
-          loadingDetail={loadingTopicDetail}
-          usage={usage}
-          llmConfigured={llmConfigured}
-          onArchiveTopic={handleChangeTopicStatus}
-        />
-      </aside>
-
-      {/* Tablet & Mobile Slide-over Inspector Drawer */}
-      {inspectorOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 lg:hidden"
-          onClick={() => setInspectorOpen(false)}
-        >
-          <div
-            className="h-full w-80 max-w-[85vw] bg-white shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <TopicInspector
-              selectedTopicId={selectedTopicId}
-              detail={topicDetail}
-              loadingDetail={loadingTopicDetail}
-              usage={usage}
-              llmConfigured={llmConfigured}
-              onClose={() => setInspectorOpen(false)}
-              onArchiveTopic={handleChangeTopicStatus}
-            />
           </div>
-        </div>
-      )}
 
-      {/* Mobile (<768px) Bottom Tab Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-slate-200 bg-white md:hidden">
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedTopicId(null);
-            setActiveView("chat");
-          }}
-          className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
-            activeView === "chat" && !selectedTopicId ? "text-slate-900" : "text-slate-500"
-          }`}
-        >
-          <MessageSquare className="h-4 w-4" />
-          <span>对话</span>
-          {pendingProposals.length > 0 && (
-            <span className="absolute top-1.5 right-6 h-2 w-2 rounded-full bg-emerald-500" />
+          {!showingChat && (
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+              {activeView === "topics" && !selectedTopic ? (
+                <div className="space-y-2.5">
+                  {topics.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-500">
+                      暂无关注主题，去「对话」标签页告诉主助手你想追踪的内容。
+                    </div>
+                  ) : (
+                    topics.map((topic) => (
+                      <button
+                        key={topic.id}
+                        type="button"
+                        onClick={() => setSelectedTopicId(topic.id)}
+                        className="w-full rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-400"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">{topic.title}</span>
+                          {topic.unreadCount > 0 && (
+                            <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                              {topic.unreadCount} 未读
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">{topic.summary}</p>
+                        <div className="mt-2 text-[11px] text-slate-400">
+                          {formatCadence(topic.cadenceMinutes)} · {topic.status} · v
+                          {topic.currentSpecVersion}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              ) : (
+                <UpdatesFeed
+                  updates={displayedUpdates}
+                  selectedTopic={selectedTopic}
+                  onMarkRead={handleMarkRead}
+                  onTriggerRun={handleTriggerTopicRun}
+                  onToggleStatus={handleChangeTopicStatus}
+                />
+              )}
+            </div>
           )}
-        </button>
+        </main>
 
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedTopicId(null);
-            setActiveView("topics");
-          }}
-          className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
-            activeView === "topics" || selectedTopicId ? "text-slate-900" : "text-slate-500"
-          }`}
-        >
-          <Layers className="h-4 w-4" />
-          <span>主题 ({topics.length})</span>
-        </button>
+        {/* Desktop (>=1024px) Right Inspector Column */}
+        <aside className="hidden w-80 shrink-0 border-l border-slate-200 bg-white lg:block">
+          <TopicInspector
+            selectedTopicId={selectedTopicId}
+            detail={topicDetail}
+            loadingDetail={loadingTopicDetail}
+            usage={usage}
+            llmConfigured={llmConfigured}
+            onArchiveTopic={handleChangeTopicStatus}
+          />
+        </aside>
 
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedTopicId(null);
-            setActiveView("feed");
-          }}
-          className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
-            activeView === "feed" && !selectedTopicId ? "text-slate-900" : "text-slate-500"
-          }`}
-        >
-          <Activity className="h-4 w-4" />
-          <span>动态</span>
-          {totalUnread > 0 && (
-            <span className="absolute top-1.5 right-6 h-2 w-2 rounded-full bg-blue-600" />
-          )}
-        </button>
-      </nav>
-    </div>
+        {/* Tablet & Mobile Slide-over Inspector Drawer */}
+        {inspectorOpen && (
+          <div
+            className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 lg:hidden"
+            onClick={() => setInspectorOpen(false)}
+          >
+            <div
+              className="h-full w-80 max-w-[85vw] bg-white shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <TopicInspector
+                selectedTopicId={selectedTopicId}
+                detail={topicDetail}
+                loadingDetail={loadingTopicDetail}
+                usage={usage}
+                llmConfigured={llmConfigured}
+                onClose={() => setInspectorOpen(false)}
+                onArchiveTopic={handleChangeTopicStatus}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Mobile (<768px) Bottom Tab Navigation */}
+        <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-slate-200 bg-white md:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedTopicId(null);
+              setActiveView("chat");
+            }}
+            className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
+              activeView === "chat" && !selectedTopicId ? "text-slate-900" : "text-slate-500"
+            }`}
+          >
+            <MessageSquare className="h-4 w-4" />
+            <span>对话</span>
+            {pendingProposals.length > 0 && (
+              <span className="absolute top-1.5 right-6 h-2 w-2 rounded-full bg-emerald-500" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedTopicId(null);
+              setActiveView("topics");
+            }}
+            className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
+              activeView === "topics" || selectedTopicId ? "text-slate-900" : "text-slate-500"
+            }`}
+          >
+            <Layers className="h-4 w-4" />
+            <span>主题 ({topics.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedTopicId(null);
+              setActiveView("feed");
+            }}
+            className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
+              activeView === "feed" && !selectedTopicId ? "text-slate-900" : "text-slate-500"
+            }`}
+          >
+            <Activity className="h-4 w-4" />
+            <span>动态</span>
+            {totalUnread > 0 && (
+              <span className="absolute top-1.5 right-6 h-2 w-2 rounded-full bg-blue-600" />
+            )}
+          </button>
+        </nav>
+      </div>
+    </CopilotKitProvider>
   );
 }

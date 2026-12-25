@@ -2,9 +2,14 @@ packages:
   - "packages/*"
   - "apps/*"
 allowBuilds:
+  '@scarf/scarf': false
   core-js-pure: false
   esbuild: true
   protobufjs: false
   workerd: true
 minimumReleaseAgeExclude:
   - "@cloudflare/workers-types@5.20261223.1"
+  - "@ag-ui/client@1.0.8"
+  - "@ag-ui/core@1.0.8"
+  - "@ag-ui/encoder@1.0.8"
+  - "@ag-ui/proto@1.0.8"

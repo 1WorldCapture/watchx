@@ -2,10 +2,19 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { arr, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import type { ToolRouter } from "@watchx/tools";
 
-const MAX_PAGE_TEXT_CHARS = 8_000;
+const MAX_PAGE_TEXT_CHARS = 6_000;
+
+export interface WebToolBudgetConfig {
+  /** Identifies the current run; counters automatically reset when the key changes. */
+  getRunKey: () => string;
+  maxSearches?: number;
+  maxFetches?: number;
+  exhaustedInstruction?: string;
+}
 
 export interface WebToolsContext {
   getToolRouter: () => ToolRouter;
+  budget?: WebToolBudgetConfig;
 }
 
 const WebSearchParams = obj({
@@ -67,6 +76,40 @@ const WebFetchParams = obj({
  * Builds replay-safe `web_search` and `web_fetch` Pi Durable tools backed by ToolRouter.
  */
 export function createWebTools(ctx: WebToolsContext) {
+  let trackedRunKey: string | null = null;
+  let searchCount = 0;
+  let fetchCount = 0;
+
+  function consumeBudget(kind: "search" | "fetch"): {
+    allowed: boolean;
+    used: number;
+    limit?: number;
+  } {
+    if (!ctx.budget) return { allowed: true, used: 0 };
+    const runKey = ctx.budget.getRunKey();
+    if (trackedRunKey !== runKey) {
+      trackedRunKey = runKey;
+      searchCount = 0;
+      fetchCount = 0;
+    }
+
+    if (kind === "search") {
+      const limit = ctx.budget.maxSearches;
+      if (limit !== undefined && searchCount >= limit) {
+        return { allowed: false, used: searchCount, limit };
+      }
+      searchCount += 1;
+      return { allowed: true, used: searchCount, limit };
+    }
+
+    const limit = ctx.budget.maxFetches;
+    if (limit !== undefined && fetchCount >= limit) {
+      return { allowed: false, used: fetchCount, limit };
+    }
+    fetchCount += 1;
+    return { allowed: true, used: fetchCount, limit };
+  }
+
   const webSearch = defineTool({
     name: "web_search",
     description:
@@ -74,6 +117,26 @@ export function createWebTools(ctx: WebToolsContext) {
     parameters: WebSearchParams,
     replay: "safe",
     async execute(args, _api, context) {
+      const budgetCheck = consumeBudget("search");
+      if (!budgetCheck.allowed) {
+        return {
+          output: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                budgetReached: true,
+                capability: "search",
+                used: budgetCheck.used,
+                limit: budgetCheck.limit,
+                instruction:
+                  ctx.budget?.exhaustedInstruction ??
+                  "Search budget reached for this run. Do NOT call web_search again; synthesize your findings and finish now.",
+              }),
+            },
+          ],
+        };
+      }
+
       const router = ctx.getToolRouter();
       const response = await router.search(
         {
@@ -93,6 +156,10 @@ export function createWebTools(ctx: WebToolsContext) {
         query: response.query,
         totalResults: response.totalResults ?? response.results.length,
         cached: Boolean(response.cached),
+        budgetRemaining:
+          budgetCheck.limit !== undefined
+            ? Math.max(0, budgetCheck.limit - budgetCheck.used)
+            : undefined,
         results: response.results.map((r) => ({
           position: r.position,
           title: r.title,
@@ -117,6 +184,26 @@ export function createWebTools(ctx: WebToolsContext) {
     parameters: WebFetchParams,
     replay: "safe",
     async execute(args, _api, context) {
+      const budgetCheck = consumeBudget("fetch");
+      if (!budgetCheck.allowed) {
+        return {
+          output: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                budgetReached: true,
+                capability: "fetch",
+                used: budgetCheck.used,
+                limit: budgetCheck.limit,
+                instruction:
+                  ctx.budget?.exhaustedInstruction ??
+                  "Fetch budget reached for this run. Do NOT call web_fetch again; synthesize your findings and finish now.",
+              }),
+            },
+          ],
+        };
+      }
+
       const router = ctx.getToolRouter();
       const response = await router.fetch(
         {
@@ -133,6 +220,10 @@ export function createWebTools(ctx: WebToolsContext) {
       const payload = {
         provider: response.provider,
         cached: Boolean(response.cached),
+        budgetRemaining:
+          budgetCheck.limit !== undefined
+            ? Math.max(0, budgetCheck.limit - budgetCheck.used)
+            : undefined,
         pages: response.results.map((p) => ({
           url: p.url,
           finalUrl: p.finalUrl,
@@ -155,5 +246,5 @@ export function createWebTools(ctx: WebToolsContext) {
     },
   });
 
-  return [webSearch, webFetch];
+  return [webSearch, webFetch] as const;
 }

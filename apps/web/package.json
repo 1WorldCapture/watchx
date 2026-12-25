@@ -13,6 +13,10 @@
     "test": "echo \"No web unit tests yet\""
   },
   "dependencies": {
+    "@ag-ui/client": "1.0.8",
+    "@ag-ui/core": "1.0.8",
+    "@copilotkit/react-core": "1.93.1",
+    "@copilotkit/react-ui": "1.93.1",
     "@opennextjs/cloudflare": "1.21.2",
     "@watchx/shared": "workspace:*",
     "lucide-react": "^0.553.0",

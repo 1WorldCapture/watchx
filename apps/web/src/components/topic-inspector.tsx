@@ -157,34 +157,50 @@ export function TopicInspector({
                   <div className="text-[11px] text-slate-400">暂无后台执行记录</div>
                 ) : (
                   <div className="space-y-1.5">
-                    {detail.runs.slice(0, 8).map((run) => (
-                      <div
-                        key={run.id}
-                        className="rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-[11px]"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1 font-medium text-slate-800">
-                            {run.status === "succeeded" ? (
-                              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                            ) : (
-                              <XCircle className="h-3 w-3 text-rose-600" />
-                            )}
-                            {run.hasNewUpdate ? "产出新简报" : run.status}
-                          </span>
-                          <span className="font-mono text-slate-500">
-                            {(run.durationMs / 1000).toFixed(1)}s
-                          </span>
-                        </div>
-                        <div className="mt-0.5 text-[10px] text-slate-400">
-                          {new Date(run.startedAt).toLocaleString()}
-                        </div>
-                        {run.errorMessage && (
-                          <div className="mt-1 truncate text-[10px] text-rose-600">
-                            {run.errorMessage}
+                    {detail.runs.slice(0, 8).map((run) => {
+                      const isInFlight = run.status === "running" || run.status === "queued";
+                      const isSucceeded = run.status === "succeeded";
+                      const statusLabel = isInFlight
+                        ? run.status === "queued"
+                          ? "排队中..."
+                          : "巡检中..."
+                        : isSucceeded
+                          ? run.hasNewUpdate
+                            ? "产出新简报"
+                            : "无新增进展"
+                          : "执行失败";
+
+                      return (
+                        <div
+                          key={run.id}
+                          className="rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-[11px]"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="inline-flex items-center gap-1 font-medium text-slate-800">
+                              {isInFlight ? (
+                                <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
+                              ) : isSucceeded ? (
+                                <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                              ) : (
+                                <XCircle className="h-3 w-3 text-rose-600" />
+                              )}
+                              {statusLabel}
+                            </span>
+                            <span className="font-mono text-slate-500">
+                              {isInFlight ? "进行中" : `${(run.durationMs / 1000).toFixed(1)}s`}
+                            </span>
                           </div>
-                        )}
-                      </div>
-                    ))}
+                          <div className="mt-0.5 text-[10px] text-slate-400">
+                            {new Date(run.startedAt).toLocaleString()}
+                          </div>
+                          {run.errorMessage && (
+                            <div className="mt-1 truncate text-[10px] text-rose-600">
+                              {run.errorMessage}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

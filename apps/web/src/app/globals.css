@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@copilotkit/react-core/v2/styles.css";
 
 :root {
   color-scheme: light;
@@ -14,4 +15,17 @@ body {
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
+}
+
+/* Keep CopilotKit v2 chat surface cleanly integrated inside WatchX's 3-breakpoint panes */
+.watchx-copilot-chat {
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --primary: #0f172a;
+  --primary-foreground: #ffffff;
+  --muted: #f8fafc;
+  --muted-foreground: #64748b;
+  --border: #e2e8f0;
+  height: 100%;
+  min-height: 0;
 }

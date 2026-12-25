@@ -43,3 +43,25 @@ chatRoutes.post("/messages", async (c) => {
     return c.json({ error: message }, status);
   }
 });
+
+/**
+ * Direct standard AG-UI 1.0 SSE streaming endpoint (`POST /api/chat/ag-ui`).
+ * Usable by any AG-UI client (Web, iOS, Android, iPad).
+ */
+chatRoutes.post("/ag-ui", async (c) => {
+  const user = c.get("user");
+  const stub = c.env.USER_WORKSPACE.getByName(user.id);
+  const rawBody = await c.req.text();
+
+  return stub.fetch(
+    new Request("https://watchx-do.internal/ag-ui/run", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-watchx-user-id": user.id,
+      },
+      body: rawBody || "{}",
+      signal: c.req.raw.signal,
+    }),
+  );
+});

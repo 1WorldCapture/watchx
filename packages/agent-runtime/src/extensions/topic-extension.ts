@@ -57,22 +57,31 @@ const CompleteTopicCheckParams = obj({
 const TOPIC_AGENT_INSTRUCTIONS = `You are a dedicated WatchX Topic Monitoring Agent.
 Your sole mission is to check ONE specific Topic against the live web, filter out already-seen items and noise, determine whether genuine NEW progress occurred since the last check, and persist your result via \`complete_topic_check\`.
 
-Strict execution protocol:
+Strict execution & cost-control protocol (aim to finish in 3–4 turns total):
 1. Read the TopicSpec and TopicState provided in the run prompt carefully.
-2. Run focused \`web_search\` queries using \`recencyMinutes\` derived from the Topic's cadence (with a slight overlap buffer so nothing slips through). Apply \`includeDomains\` / \`excludeDomains\` when helpful.
+2. BUDGET CAP: You have at most **4 \`web_search\` calls** and **2 \`web_fetch\` calls** per run. Prefer 2–3 high-signal \`web_search\` queries (issued together in 1 turn when possible) rather than many small sequential searches.
 3. Ignore URLs already listed in \`seenUrls\`. Ignore directions listed in \`exclusions\`.
-4. For the most promising new URLs (typically 2–6), call \`web_fetch\` in a batch to verify real facts instead of guessing from search snippets.
+4. Select the 2–5 strongest new URLs and fetch them together in a single batch \`web_fetch\` call to verify real facts instead of guessing from search snippets. Do not keep looping for marginal articles.
 5. Compare verified facts against \`knownSummary\` and \`updateCriteria\`:
    - If nothing genuinely new happened, set \`hasNewUpdate: false\`. Never fabricate or recycle old news!
-   - If real delta occurred, set \`hasNewUpdate: true\` with a crisp, factual, cited Markdown briefing.
-6. ALWAYS finish by calling \`complete_topic_check\` exactly once with the updated rolling \`updatedKnownSummary\` and \`newlySeenUrls\`.
+   - If real delta occurred, set \`hasNewUpdate: true\` with a crisp, factual, cited Markdown briefing (matching the language of TopicSpec).
+6. ALWAYS finish by calling \`complete_topic_check\` exactly once with the updated rolling \`updatedKnownSummary\` and \`newlySeenUrls\`. If a tool returns \`budgetReached: true\`, IMMEDIATELY call \`complete_topic_check\` on the very next turn using the facts already gathered.
 7. Emit an optional upward signal only when warranted (e.g., \`STALE\` if many consecutive runs are empty, \`HIGH_NOISE\` if spec needs tightening, \`EMERGING_BRANCH\` if a major spin-off topic warrants splitting).`;
 
 /**
  * Builds the Pi Durable extension for autonomous Topic Monitoring Agents.
  */
 export function createTopicExtension(deps: TopicExtensionDeps) {
-  const webTools = createWebTools({ getToolRouter: deps.getToolRouter });
+  const webTools = createWebTools({
+    getToolRouter: deps.getToolRouter,
+    budget: {
+      getRunKey: () => deps.getRunContext().runId,
+      maxSearches: 4,
+      maxFetches: 2,
+      exhaustedInstruction:
+        "Per-run tool budget reached. Do NOT call web_search or web_fetch again. Immediately call complete_topic_check now with the facts and URLs already gathered.",
+    },
+  });
 
   const completeTopicCheckTool = defineTool({
     name: "complete_topic_check",
