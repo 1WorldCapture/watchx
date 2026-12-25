@@ -31,6 +31,7 @@ TWITTER_PROVIDER=fxtwitter
 TINYFISH_API_KEY=tf-...
 FXTWITTER_BASE_URL=https://api.fxtwitter.com
 COOKIE_SECURE=false
+ADMIN_EMAILS=you@example.com
 ```
 
 Run Worker & Web in two terminals:
@@ -39,6 +40,13 @@ Run Worker & Web in two terminals:
 pnpm dev:worker   # http://127.0.0.1:8787
 pnpm dev:web      # http://127.0.0.1:3000
 ```
+
+## Registration & Admin Console
+
+Registration is **invite-only by default**. Visitors without an invite can join the waitlist from the login page.
+
+- `ADMIN_EMAILS` (comma-separated) names the admins. Admins can always register, and they see a shield icon in the workspace that opens `/admin`.
+- In `/admin`, admins switch between invite-only and open registration, create single-use invite links (optionally bound to one email), revoke unused invites, and invite people from the waitlist with one click. Invite links are copied to the clipboard; WatchX does not email them.
 
 ## Deploying to Cloudflare (`dev` & `production`)
 
@@ -58,6 +66,7 @@ WatchX defines two isolated Cloudflare environments in `apps/worker/wrangler.jso
    ```bash
    pnpm --filter @watchx/worker exec wrangler secret put LLM_API_KEY --env dev
    pnpm --filter @watchx/worker exec wrangler secret put TINYFISH_API_KEY --env dev
+   pnpm --filter @watchx/worker exec wrangler secret put ADMIN_EMAILS --env dev
    ```
 3. Deploy Worker backend + OpenNext Web frontend:
    ```bash

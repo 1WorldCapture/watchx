@@ -15,6 +15,8 @@ export interface Env {
   FXTWITTER_BASE_URL?: string;
   SESSION_SECRET?: string;
   COOKIE_SECURE?: string;
+  /** Comma-separated emails that get the admin console and can always register. */
+  ADMIN_EMAILS?: string;
 }
 
 export interface AuthUser {
@@ -22,6 +24,7 @@ export interface AuthUser {
   email: string;
   displayName: string;
   createdAt: string;
+  isAdmin: boolean;
 }
 
 export interface AppVariables {

@@ -8,6 +8,13 @@ import { sha256Hex } from "./crypto.js";
 
 export const SESSION_COOKIE_NAME = "watchx_session";
 
+export function isAdminEmail(env: Env, email: string): boolean {
+  const target = email.trim().toLowerCase();
+  return (env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .some((entry) => entry.trim().toLowerCase() === target);
+}
+
 /**
  * Multi-tenant authentication middleware.
  * Resolves the signed-in user from the HttpOnly session cookie and enforces strict user scoping.
@@ -49,7 +56,19 @@ export const requireAuth = createMiddleware<{
     email: match.email,
     displayName: match.displayName,
     createdAt: match.createdAt,
+    isAdmin: isAdminEmail(c.env, match.email),
   });
 
+  await next();
+});
+
+/** Use after requireAuth. */
+export const requireAdmin = createMiddleware<{
+  Bindings: Env;
+  Variables: AppVariables;
+}>(async (c, next) => {
+  if (!c.get("user").isAdmin) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
   await next();
 });

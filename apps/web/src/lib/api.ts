@@ -1,5 +1,6 @@
 import type {
   ProposalActionType,
+  RegistrationMode,
   TopicPortfolioItem,
   TopicProposalPayload,
   TopicSpec,
@@ -133,6 +134,77 @@ export async function fetchCurrentUser(): Promise<UserProfile | null> {
 
 export async function logoutUser(): Promise<void> {
   await fetch("/api/auth/logout", { method: "POST" });
+}
+
+export async function fetchRegistrationMode(): Promise<RegistrationMode> {
+  const data = await apiJson<{ mode: RegistrationMode }>("/api/auth/registration");
+  return data.mode;
+}
+
+export async function joinWaitlist(email: string, note?: string): Promise<void> {
+  await apiJson("/api/auth/waitlist", {
+    method: "POST",
+    body: JSON.stringify({ email, note }),
+  });
+}
+
+export interface InviteItem {
+  id: string;
+  code: string;
+  email: string | null;
+  note: string;
+  createdAt: string;
+  usedAt: string | null;
+  usedByEmail: string | null;
+  revokedAt: string | null;
+}
+
+export interface WaitlistItem {
+  id: string;
+  email: string;
+  note: string;
+  createdAt: string;
+  status: "waiting" | "invited" | "registered";
+  inviteCode: string | null;
+}
+
+export async function fetchAdminSettings(): Promise<RegistrationMode> {
+  const data = await apiJson<{ registrationMode: RegistrationMode }>("/api/admin/settings");
+  return data.registrationMode;
+}
+
+export async function updateRegistrationMode(registrationMode: RegistrationMode): Promise<RegistrationMode> {
+  const data = await apiJson<{ registrationMode: RegistrationMode }>("/api/admin/settings", {
+    method: "PATCH",
+    body: JSON.stringify({ registrationMode }),
+  });
+  return data.registrationMode;
+}
+
+export async function fetchInvites(): Promise<InviteItem[]> {
+  const data = await apiJson<{ invites: InviteItem[] }>("/api/admin/invites");
+  return data.invites;
+}
+
+export async function createInvite(input: { email?: string; note?: string }): Promise<InviteItem> {
+  const data = await apiJson<{ invite: InviteItem }>("/api/admin/invites", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return data.invite;
+}
+
+export async function revokeInvite(inviteId: string): Promise<void> {
+  await apiJson(`/api/admin/invites/${encodeURIComponent(inviteId)}`, { method: "DELETE" });
+}
+
+export async function fetchWaitlist(): Promise<WaitlistItem[]> {
+  const data = await apiJson<{ entries: WaitlistItem[] }>("/api/admin/waitlist");
+  return data.entries;
+}
+
+export function inviteLink(code: string): string {
+  return `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
 }
 
 export async function fetchChatHistory(): Promise<ChatHistoryResponse> {

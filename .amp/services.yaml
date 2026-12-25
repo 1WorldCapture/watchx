@@ -13,4 +13,4 @@ services:
       NEXT_TELEMETRY_DISABLED: "1"
     portal:
       title: WatchX
-      description: Register an account on the login page; local data lives in the orb.
+      description: Registration is invite-only; register admin@example.com to open /admin and create invites. Local data lives in the orb.
