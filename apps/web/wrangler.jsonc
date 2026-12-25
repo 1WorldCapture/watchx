@@ -13,5 +13,25 @@
       "binding": "WATCHX_API",
       "service": "watchx-worker"
     }
-  ]
+  ],
+  "env": {
+    "dev": {
+      "name": "watchx-web-dev",
+      "services": [
+        {
+          "binding": "WATCHX_API",
+          "service": "watchx-worker-dev"
+        }
+      ]
+    },
+    "production": {
+      "name": "watchx-web",
+      "services": [
+        {
+          "binding": "WATCHX_API",
+          "service": "watchx-worker"
+        }
+      ]
+    }
+  }
 }

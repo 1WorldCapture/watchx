@@ -6,9 +6,13 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
-    "build:cf": "opennextjs-cloudflare build",
+    "build:cf": "opennextjs-cloudflare build --env production",
+    "build:cf:dev": "opennextjs-cloudflare build --env dev",
+    "build:cf:prod": "opennextjs-cloudflare build --env production",
     "preview:cf": "opennextjs-cloudflare preview",
-    "deploy": "opennextjs-cloudflare deploy",
+    "deploy": "opennextjs-cloudflare deploy --env production",
+    "deploy:dev": "opennextjs-cloudflare deploy --env dev",
+    "deploy:prod": "opennextjs-cloudflare deploy --env production",
     "typecheck": "tsc --noEmit",
     "test": "echo \"No web unit tests yet\""
   },

@@ -29,6 +29,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_recent_updates: "查看近期简报",
   web_search: "网络调研",
   web_fetch: "读取网页正文",
+  twitter_search: "X/Twitter 检索",
   propose_topic_action: "生成变更提案",
   confirm_topic_proposal: "执行主题变更",
   pause_or_resume_topic: "调整运行状态",
@@ -40,6 +41,21 @@ function summarizeToolParameters(name: string, params: unknown): string | null {
   const obj = params as Record<string, unknown>;
   if (name === "web_search" && typeof obj.query === "string" && obj.query.trim()) {
     return obj.query.trim();
+  }
+  if (name === "twitter_search") {
+    if (typeof obj.handle === "string" && obj.handle.trim()) {
+      const clean = obj.handle.trim().replace(/^@+/, "");
+      return `@${clean}`;
+    }
+    if (typeof obj.query === "string" && obj.query.trim()) {
+      return obj.query.trim();
+    }
+    if (typeof obj.tweetId === "string" && obj.tweetId.trim()) {
+      return obj.tweetId.trim();
+    }
+    if (obj.mode === "trends") {
+      return "热搜趋势";
+    }
   }
   if (name === "find_similar_topics" && typeof obj.query === "string" && obj.query.trim()) {
     return obj.query.trim();

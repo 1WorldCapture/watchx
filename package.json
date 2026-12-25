@@ -13,7 +13,11 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "db:generate": "pnpm --filter @watchx/worker db:generate",
-    "db:migrate:local": "pnpm --filter @watchx/worker db:migrate:local"
+    "db:migrate:local": "pnpm --filter @watchx/worker db:migrate:local",
+    "db:migrate:dev": "pnpm --filter @watchx/worker db:migrate:dev",
+    "db:migrate:prod": "pnpm --filter @watchx/worker db:migrate:prod",
+    "deploy:dev": "pnpm --filter @watchx/worker run deploy:dev && pnpm --filter @watchx/web run build:cf:dev && pnpm --filter @watchx/web run deploy:dev",
+    "deploy:prod": "pnpm --filter @watchx/worker run deploy:prod && pnpm --filter @watchx/web run build:cf:prod && pnpm --filter @watchx/web run deploy:prod"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

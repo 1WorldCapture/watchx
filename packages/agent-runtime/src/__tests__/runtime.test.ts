@@ -106,12 +106,13 @@ describe("Pi Durable extensions & Harness registration", () => {
     registry.install(scheduler.extension);
 
     const snapshot = registry.snapshot();
-    expect(snapshot.extension(MASTER_EXTENSION_NAME)?.tools?.map((t) => t.name)).toContain(
-      "propose_topic_action",
-    );
-    expect(snapshot.extension(TOPIC_EXTENSION_NAME)?.tools?.map((t) => t.name)).toContain(
-      "complete_topic_check",
-    );
+    const masterToolNames = snapshot.extension(MASTER_EXTENSION_NAME)?.tools?.map((t) => t.name);
+    const topicToolNames = snapshot.extension(TOPIC_EXTENSION_NAME)?.tools?.map((t) => t.name);
+
+    expect(masterToolNames).toContain("propose_topic_action");
+    expect(masterToolNames).toContain("twitter_search");
+    expect(topicToolNames).toContain("complete_topic_check");
+    expect(topicToolNames).toContain("twitter_search");
     expect(snapshot.task(USER_TOPIC_SCHEDULER_TASK_NAME)).toBeDefined();
 
     const bundle = createOpenAICompatibleModels({
@@ -274,6 +275,74 @@ describe("createWebTools per-run budget guard", () => {
     currentRun = "run-2";
     await webSearch.execute({ query: "q4" }, {} as never, ctx);
     expect(searchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("createTwitterTools execution & per-run budget guard", () => {
+  it("delegates to ToolRouter.twitter, enforces maxCalls, and resets when runKey changes", async () => {
+    const twitterMock = vi.fn(async (req: { mode?: string; handle?: string; query?: string }) => ({
+      provider: "fxtwitter",
+      mode: req.mode ?? "user_statuses",
+      handle: req.handle,
+      query: req.query,
+      statuses: [
+        {
+          id: "2135793003688288338",
+          url: "https://x.com/OpenAI/status/2135793003688288338",
+          text: "Introducing GPT-Ada",
+          createdAt: "Wed Dec 23 17:41:47 +0000 2026",
+          likes: 1000,
+          reposts: 200,
+          views: 50000,
+          author: {
+            screenName: "OpenAI",
+            name: "OpenAI",
+            url: "https://x.com/OpenAI",
+            followers: 5771657,
+            verified: true,
+          },
+        },
+      ],
+      usageUnits: 1,
+      durationMs: 90,
+      cached: false,
+    }));
+
+    let currentRun = "run-a";
+    const [twitterSearch] = (await import("../tools/twitter-tools.js")).createTwitterTools({
+      getToolRouter: () => ({ twitter: twitterMock }) as never,
+      budget: {
+        getRunKey: () => currentRun,
+        maxCalls: 2,
+        exhaustedInstruction: "Finish topic check now.",
+      },
+    });
+
+    const ctx = { abortSignal: new AbortController().signal } as never;
+    const r1 = await twitterSearch.execute({ mode: "user_statuses", handle: "OpenAI" }, {} as never, ctx);
+    const r2 = await twitterSearch.execute({ mode: "search", query: "GPT-Ada" }, {} as never, ctx);
+    const r3 = await twitterSearch.execute({ mode: "trends" }, {} as never, ctx);
+
+    expect(twitterMock).toHaveBeenCalledTimes(2);
+    const parsed1 = JSON.parse((r1.output?.[0] as { text: string }).text);
+    expect(parsed1.budgetRemaining).toBe(1);
+    expect(parsed1.statuses[0]).toMatchObject({
+      id: "2135793003688288338",
+      author: { screenName: "OpenAI" },
+      metrics: { likes: 1000, reposts: 200, views: 50000 },
+    });
+
+    const parsed2 = JSON.parse((r2.output?.[0] as { text: string }).text);
+    expect(parsed2.budgetRemaining).toBe(0);
+
+    const blocked = JSON.parse((r3.output?.[0] as { text: string }).text);
+    expect(blocked.budgetReached).toBe(true);
+    expect(blocked.capability).toBe("twitter");
+    expect(blocked.instruction).toBe("Finish topic check now.");
+
+    currentRun = "run-b";
+    await twitterSearch.execute({ mode: "trends" }, {} as never, ctx);
+    expect(twitterMock).toHaveBeenCalledTimes(3);
   });
 });
 
