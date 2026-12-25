@@ -1,0 +1,33 @@
+{
+  "name": "@watchx/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "build:cf": "opennextjs-cloudflare build",
+    "preview:cf": "opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"No web unit tests yet\""
+  },
+  "dependencies": {
+    "@opennextjs/cloudflare": "1.21.2",
+    "@watchx/shared": "workspace:*",
+    "lucide-react": "^0.553.0",
+    "next": "15.5.31",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@tailwindcss/postcss": "^4.1.17",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.17",
+    "typescript": "^5.9.3",
+    "wrangler": "4.177.0"
+  }
+}

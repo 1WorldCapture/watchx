@@ -1,0 +1,35 @@
+{
+  "name": "@watchx/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate:local": "wrangler d1 migrations apply watchx-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply watchx-db --remote"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-durable": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0",
+    "@watchx/shared": "workspace:*",
+    "@watchx/tools": "workspace:*",
+    "agents": "0.38.1",
+    "drizzle-orm": "^0.44.7",
+    "hono": "^4.10.6",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "drizzle-kit": "^0.31.7",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.0",
+    "wrangler": "4.177.0"
+  }
+}
