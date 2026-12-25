@@ -78,6 +78,10 @@ topicRoutes.post("/proposals/:proposalId/confirm", async (c) => {
     return c.json({ ...result, initialRun });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to apply proposal";
+    if (message.includes("Proposal is already resolved") || message.includes("Topic version has changed")) {
+      return c.json({ error: "提案已处理或主题规则已更新，请刷新后查看。" }, 400);
+    }
+    if (message.startsWith("D1_ERROR:")) throw err;
     return c.json({ error: message }, 400);
   }
 });

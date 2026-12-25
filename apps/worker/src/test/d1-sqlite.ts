@@ -11,8 +11,11 @@ export function d1FromSqlite(db: DatabaseSync): D1Database {
         params = values;
         return statement;
       },
-      async all() {
+      execute() {
         return { results: db.prepare(query).all(...params), success: true, meta: {} };
+      },
+      async all() {
+        return statement.execute();
       },
       async raw() {
         // Arrays, like D1: joined tables repeat column names such as `id`.
@@ -30,7 +33,18 @@ export function d1FromSqlite(db: DatabaseSync): D1Database {
     };
     return statement;
   };
-  return { prepare } as unknown as D1Database;
+  async function batch(statements: ReturnType<typeof prepare>[]) {
+    db.exec("BEGIN");
+    try {
+      const results = statements.map((statement) => statement.execute());
+      db.exec("COMMIT");
+      return results;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  return { prepare, batch } as unknown as D1Database;
 }
 
 /** In-memory database with every migration applied. */

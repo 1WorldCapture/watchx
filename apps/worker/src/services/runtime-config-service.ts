@@ -12,6 +12,7 @@ import {
 } from "@watchx/shared";
 import { createDefaultProviderRegistry, DEFAULT_FXTWITTER_BASE_URL } from "@watchx/tools";
 import { eq, like } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 import { appSettings } from "../db/schema.js";
@@ -198,33 +199,11 @@ function listAvailableProviders() {
  * Used synchronously during Durable Object initialization before async D1 hydration.
  */
 export function resolveRuntimeConfigFromEnv(env: Env): ResolvedRuntimeConfig {
-  return {
-    LLM_BASE_URL: trimToUndefined(env.LLM_BASE_URL) ?? FIELD_DEFINITIONS.LLM_BASE_URL.defaultValue ?? undefined,
-    LLM_API_KEY: trimToUndefined(env.LLM_API_KEY),
-    LLM_MODEL: trimToUndefined(env.LLM_MODEL),
-    LLM_FAST_MODEL: trimToUndefined(env.LLM_FAST_MODEL),
-    SEARCH_PROVIDER:
-      trimToUndefined(env.SEARCH_PROVIDER) ?? FIELD_DEFINITIONS.SEARCH_PROVIDER.defaultValue ?? undefined,
-    FETCH_PROVIDER:
-      trimToUndefined(env.FETCH_PROVIDER) ?? FIELD_DEFINITIONS.FETCH_PROVIDER.defaultValue ?? undefined,
-    TWITTER_PROVIDER:
-      trimToUndefined(env.TWITTER_PROVIDER) ?? FIELD_DEFINITIONS.TWITTER_PROVIDER.defaultValue ?? undefined,
-    TINYFISH_API_KEY: trimToUndefined(env.TINYFISH_API_KEY),
-    TINYFISH_SEARCH_BASE_URL:
-      trimToUndefined(env.TINYFISH_SEARCH_BASE_URL) ??
-      FIELD_DEFINITIONS.TINYFISH_SEARCH_BASE_URL.defaultValue ??
-      undefined,
-    TINYFISH_FETCH_BASE_URL:
-      trimToUndefined(env.TINYFISH_FETCH_BASE_URL) ??
-      FIELD_DEFINITIONS.TINYFISH_FETCH_BASE_URL.defaultValue ??
-      undefined,
-    FXTWITTER_BASE_URL:
-      trimToUndefined(env.FXTWITTER_BASE_URL) ??
-      FIELD_DEFINITIONS.FXTWITTER_BASE_URL.defaultValue ??
-      undefined,
-    FXTWITTER_USER_AGENT: trimToUndefined(env.FXTWITTER_USER_AGENT),
-    ADMIN_EMAILS: trimToUndefined(env.ADMIN_EMAILS),
-  };
+  const resolved = {} as ResolvedRuntimeConfig;
+  for (const key of RUNTIME_CONFIG_KEYS) {
+    resolved[key] = trimToUndefined(env[key]) ?? FIELD_DEFINITIONS[key].defaultValue ?? undefined;
+  }
+  return resolved;
 }
 
 /**
@@ -268,13 +247,8 @@ export class D1RuntimeConfigService {
 
   async getEffectiveConfig(): Promise<ResolvedRuntimeConfig> {
     const overrides = await this.loadOverrides();
-    const resolved = {} as ResolvedRuntimeConfig;
-    for (const key of RUNTIME_CONFIG_KEYS) {
-      const def = FIELD_DEFINITIONS[key];
-      const overrideVal = overrides.get(key)?.value;
-      const envVal = trimToUndefined(this.env[key]);
-      resolved[key] = overrideVal ?? envVal ?? def.defaultValue ?? undefined;
-    }
+    const resolved = resolveRuntimeConfigFromEnv(this.env);
+    for (const [key, override] of overrides) resolved[key] = override.value;
     return resolved;
   }
 
@@ -341,8 +315,8 @@ export class D1RuntimeConfigService {
     options?: { currentAdminEmail?: string },
   ): Promise<RuntimeConfigResponse> {
     const providers = listAvailableProviders();
-    const toSet: Array<{ key: RuntimeConfigKey; value: string }> = [];
-    const toDelete: RuntimeConfigKey[] = [];
+    const writes: BatchItem<"sqlite">[] = [];
+    const updatedAt = new Date().toISOString();
 
     for (const key of RUNTIME_CONFIG_KEYS) {
       const raw = patch[key];
@@ -362,7 +336,7 @@ export class D1RuntimeConfigService {
             );
           }
         }
-        toDelete.push(key);
+        writes.push(this.db.delete(appSettings).where(eq(appSettings.key, dbKeyFor(key))));
         continue;
       }
 
@@ -402,24 +376,15 @@ export class D1RuntimeConfigService {
         }
       }
 
-      toSet.push({ key, value: normalized });
+      const values = { value: normalized, updatedAt };
+      writes.push(this.db.insert(appSettings)
+        .values({ key: dbKeyFor(key), ...values })
+        .onConflictDoUpdate({ target: appSettings.key, set: values }));
     }
 
-    const updatedAt = new Date().toISOString();
-    for (const item of toSet) {
-      await this.db
-        .insert(appSettings)
-        .values({ key: dbKeyFor(item.key), value: item.value, updatedAt })
-        .onConflictDoUpdate({
-          target: appSettings.key,
-          set: { value: item.value, updatedAt },
-        });
-    }
-
-    for (const key of toDelete) {
-      await this.db.delete(appSettings).where(eq(appSettings.key, dbKeyFor(key)));
-    }
-
+    // A provider URL and its credential must become visible together.
+    const [first, ...rest] = writes;
+    if (first) await this.db.batch([first, ...rest]);
     return this.getAdminView();
   }
 
