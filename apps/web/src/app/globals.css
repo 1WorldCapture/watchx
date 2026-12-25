@@ -1,31 +1,105 @@
 @import "tailwindcss";
 @import "@copilotkit/react-core/v2/styles.css";
 
+/* WatchX design tokens. Each status color has exactly one meaning:
+   signal = new information, success = topic running, warning = waiting on you / paused,
+   danger = failed or destructive, hot = important update. */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-caption: 12px;
+  --text-caption--line-height: 18px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 20px;
+  --text-body: 14px;
+  --text-body--line-height: 22px;
+  --text-title: 16px;
+  --text-title--line-height: 24px;
+  --text-title-lg: 20px;
+  --text-title-lg--line-height: 28px;
+  --text-display: 28px;
+  --text-display--line-height: 36px;
+
+  --color-canvas: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-subtle: #f3f4f6;
+  --color-muted: #e9ebef;
+  --color-line: #e3e5e9;
+  --color-line-strong: #cdd1d8;
+  --color-fg: #15171a;
+  --color-fg-2: #4a4f57;
+  --color-fg-3: #6b7079;
+  --color-fg-disabled: #a3a8b0;
+  --color-ink: #15171a;
+  --color-ink-hover: #2b2f35;
+
+  --color-signal-50: #edf5ff;
+  --color-signal-100: #d7e8ff;
+  --color-signal-500: #2f80ed;
+  --color-signal-600: #1868d6;
+  --color-signal-700: #1553ad;
+
+  --color-success-bg: #e7f6ee;
+  --color-success-fg: #12754f;
+  --color-success-dot: #1fa971;
+  --color-warning-bg: #fdf3e1;
+  --color-warning-fg: #9a5b06;
+  --color-warning-dot: #e8a317;
+  --color-warning-line: #ebc57a;
+  --color-danger-bg: #fdeceb;
+  --color-danger-fg: #bf2f2a;
+  --color-danger-dot: #e5484d;
+  --color-danger-line: #f3c5c2;
+  --color-hot-bg: #fff0e6;
+  --color-hot-fg: #b9440b;
+  --color-hot-dot: #f76b15;
+
+  --radius-tag: 6px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 16px;
+
+  --shadow-card: 0 1px 2px rgb(16 18 22 / 0.06);
+  --shadow-popover: 0 1px 3px rgb(16 18 22 / 0.06), 0 6px 20px -6px rgb(16 18 22 / 0.14);
+  --shadow-dialog: 0 24px 56px -16px rgb(16 18 22 / 0.28);
+
+  --ease-wx: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --animate-live: live 1.8s var(--ease-wx) infinite;
+  @keyframes live {
+    0% {
+      box-shadow: 0 0 0 0 rgb(31 169 113 / 0.45);
+    }
+    70% {
+      box-shadow: 0 0 0 5px rgb(31 169 113 / 0);
+    }
+    100% {
+      box-shadow: 0 0 0 0 rgb(31 169 113 / 0);
+    }
+  }
+}
+
 :root {
   color-scheme: light;
 }
 
 body {
-  background-color: #f8fafc;
-  color: #0f172a;
-  font-family:
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  background-color: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
 }
 
-/* Keep CopilotKit v2 chat surface cleanly integrated inside WatchX's 3-breakpoint panes */
+/* Keep CopilotKit v2 chat surface on the same tokens inside WatchX's panes */
 .watchx-copilot-chat {
-  --background: #ffffff;
-  --foreground: #0f172a;
-  --primary: #0f172a;
+  --background: var(--color-surface);
+  --foreground: var(--color-fg);
+  --primary: var(--color-ink);
   --primary-foreground: #ffffff;
-  --muted: #f8fafc;
-  --muted-foreground: #64748b;
-  --border: #e2e8f0;
+  --muted: var(--color-subtle);
+  --muted-foreground: var(--color-fg-3);
+  --border: var(--color-line);
   height: 100%;
   min-height: 0;
 }

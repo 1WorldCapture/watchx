@@ -1,9 +1,22 @@
 "use client";
 
-import type { ProposalActionType } from "@watchx/shared";
-import { Check, Clock, GitMerge, Layers, Play, PlusCircle, Split, X } from "lucide-react";
+import type { ProposalActionType, TopicSpec } from "@watchx/shared";
+import {
+  AlertTriangle,
+  Archive,
+  Check,
+  Clock,
+  GitMerge,
+  Layers,
+  Loader2,
+  Play,
+  PlusCircle,
+  RefreshCw,
+  Split,
+} from "lucide-react";
 import { useState } from "react";
 import { formatCadence, type TopicProposalItem } from "@/lib/api";
+import { Badge, Button, Tag } from "./ui";
 
 interface ProposalCardProps {
   proposal: TopicProposalItem;
@@ -11,31 +24,65 @@ interface ProposalCardProps {
   onReject: (proposalId: string) => Promise<void>;
 }
 
-const ACTION_META: Record<
-  ProposalActionType,
-  { label: string; tone: string }
-> = {
-  create: { label: "新建主题", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  expand: { label: "扩展已有主题", tone: "bg-blue-50 text-blue-700 border-blue-200" },
-  merge: { label: "合并主题", tone: "bg-indigo-50 text-indigo-700 border-indigo-200" },
-  split: { label: "拆分重构", tone: "bg-amber-50 text-amber-700 border-amber-200" },
-  update_schedule: { label: "调整周期", tone: "bg-slate-100 text-slate-700 border-slate-200" },
-  archive: { label: "归档主题", tone: "bg-rose-50 text-rose-700 border-rose-200" },
+// Action types share one neutral chip and differ by icon; only archive is red because it stops monitoring.
+const ACTION_META: Record<ProposalActionType, { label: string; Icon: typeof Layers }> = {
+  create: { label: "新建主题", Icon: PlusCircle },
+  expand: { label: "扩展主题", Icon: Layers },
+  merge: { label: "合并主题", Icon: GitMerge },
+  split: { label: "拆分主题", Icon: Split },
+  update_schedule: { label: "调整周期", Icon: Clock },
+  archive: { label: "归档主题", Icon: Archive },
 };
 
-function ActionIcon({ type }: { type: ProposalActionType }) {
-  switch (type) {
-    case "create":
-      return <PlusCircle className="h-3.5 w-3.5" />;
-    case "merge":
-      return <GitMerge className="h-3.5 w-3.5" />;
-    case "split":
-      return <Split className="h-3.5 w-3.5" />;
-    case "update_schedule":
-      return <Clock className="h-3.5 w-3.5" />;
-    default:
-      return <Layers className="h-3.5 w-3.5" />;
-  }
+function SpecFields({ spec, showCadence }: { spec: TopicSpec; showCadence: boolean }) {
+  return (
+    <dl className="mt-3 grid grid-cols-[64px_1fr] gap-x-3 gap-y-2 text-body-sm">
+      {spec.entities.length > 0 && (
+        <>
+          <dt className="text-fg-3">关注对象</dt>
+          <dd className="flex flex-wrap gap-1.5">
+            {spec.entities.map((e) => (
+              <Tag key={e} kind="entity">
+                {e}
+              </Tag>
+            ))}
+          </dd>
+        </>
+      )}
+      {spec.keywords.length > 0 && (
+        <>
+          <dt className="text-fg-3">关键词</dt>
+          <dd className="flex flex-wrap gap-1.5">
+            {spec.keywords.slice(0, 6).map((kw) => (
+              <Tag key={kw} kind="keyword">
+                #{kw}
+              </Tag>
+            ))}
+          </dd>
+        </>
+      )}
+      {spec.exclusions.length > 0 && (
+        <>
+          <dt className="text-fg-3">排除</dt>
+          <dd className="flex flex-wrap gap-1.5">
+            {spec.exclusions.map((ex) => (
+              <Tag key={ex} kind="exclude">
+                {ex}
+              </Tag>
+            ))}
+          </dd>
+        </>
+      )}
+      {showCadence && (
+        <>
+          <dt className="text-fg-3">周期</dt>
+          <dd className="text-fg">{formatCadence(spec.cadenceMinutes)}</dd>
+        </>
+      )}
+      <dt className="text-fg-3">何时汇报</dt>
+      <dd className="text-fg-2">{spec.updateCriteria}</dd>
+    </dl>
+  );
 }
 
 export function ProposalCard({ proposal, onConfirm, onReject }: ProposalCardProps) {
@@ -44,6 +91,8 @@ export function ProposalCard({ proposal, onConfirm, onReject }: ProposalCardProp
 
   const meta = ACTION_META[proposal.actionType] ?? ACTION_META.create;
   const specs = proposal.payload.proposedSpecs ?? [];
+  const isArchive = proposal.actionType === "archive";
+  const busy = busyMode !== null;
 
   async function handleAction(kind: "confirm" | "confirm_run" | "reject") {
     setError(null);
@@ -62,113 +111,102 @@ export function ProposalCard({ proposal, onConfirm, onReject }: ProposalCardProp
   }
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${meta.tone}`}
-        >
-          <ActionIcon type={proposal.actionType} />
+    <div
+      className={`overflow-hidden rounded-card border bg-surface shadow-card transition-[border-color,box-shadow] duration-200 ease-wx ${
+        busy ? "border-line" : "border-warning-line ring-3 ring-warning-bg"
+      }`}
+    >
+      <div className="flex items-center gap-2 px-4 pt-3">
+        <Badge tone={isArchive ? "danger" : "neutral"} icon={<meta.Icon className="h-3.5 w-3.5" />}>
           {meta.label}
+        </Badge>
+        <span className="ml-auto">
+          {busy ? (
+            <Badge
+              tone="neutral"
+              icon={<Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
+            >
+              执行中…
+            </Badge>
+          ) : (
+            <Badge tone="warning">待你确认</Badge>
+          )}
         </span>
-        <span className="text-[11px] text-slate-400">待你确认</span>
       </div>
 
-      <p className="mt-2.5 text-sm font-medium text-slate-900">{proposal.diffSummary}</p>
-      <p className="mt-1 text-xs leading-relaxed text-slate-600">{proposal.payload.rationale}</p>
+      <div className="px-4 pt-2.5 pb-3.5">
+        <p className="text-title font-semibold text-fg">{proposal.diffSummary}</p>
+        <p className="mt-1 text-body-sm text-fg-2">{proposal.payload.rationale}</p>
 
-      {specs.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {specs.map((spec, idx) => (
-            <div
-              key={`${proposal.id}-spec-${idx}`}
-              className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs"
-            >
+        {specs.length === 1 && specs[0] && <SpecFields spec={specs[0]} showCadence />}
+        {specs.length > 1 &&
+          specs.map((spec, idx) => (
+            <div key={`${proposal.id}-spec-${idx}`} className="mt-3 border-t border-line pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-slate-900">{spec.title}</span>
-                <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] text-slate-600 ring-1 ring-slate-200">
-                  <Clock className="h-3 w-3" />
+                <span className="text-body-sm font-semibold text-fg">{spec.title}</span>
+                <span className="inline-flex items-center gap-1 text-caption text-fg-2">
+                  <Clock className="h-3.5 w-3.5" />
                   {formatCadence(spec.cadenceMinutes)}
                 </span>
               </div>
-              <p className="mt-1 text-slate-600">{spec.goal}</p>
-              {(spec.entities.length > 0 || spec.keywords.length > 0) && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {spec.entities.map((entity) => (
-                    <span
-                      key={entity}
-                      className="rounded-md bg-slate-900/5 px-1.5 py-0.5 text-[11px] font-medium text-slate-700"
-                    >
-                      {entity}
-                    </span>
-                  ))}
-                  {spec.keywords.slice(0, 6).map((kw) => (
-                    <span
-                      key={kw}
-                      className="rounded-md bg-white px-1.5 py-0.5 text-[11px] text-slate-500 ring-1 ring-slate-200"
-                    >
-                      #{kw}
-                    </span>
-                  ))}
-                </div>
-              )}
-              <div className="mt-2 text-[11px] text-slate-500">
-                <span className="font-medium text-slate-700">汇报标准：</span>
-                {spec.updateCriteria}
-              </div>
+              <SpecFields spec={spec} showCadence={false} />
             </div>
           ))}
-        </div>
-      )}
 
-      {error && (
-        <p className="mt-2.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
-          {error}
-        </p>
-      )}
+        {error && (
+          <div className="mt-3 flex items-start gap-2.5 rounded-control bg-danger-bg px-3 py-2.5 text-body-sm text-danger-fg">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+      </div>
 
-      <div className="mt-3.5 flex flex-wrap items-center gap-2">
-        {proposal.actionType === "create" ? (
+      <div className="flex flex-wrap items-center gap-2 border-t border-line bg-canvas px-4 py-3">
+        {isArchive ? (
+          <Button variant="danger" disabled={busy} onClick={() => void handleAction("confirm")}>
+            {busyMode === "confirm" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Archive className="h-3.5 w-3.5" />
+            )}
+            {busyMode === "confirm" ? "归档中…" : "确认归档"}
+          </Button>
+        ) : proposal.actionType === "create" ? (
           <>
-            <button
-              type="button"
-              disabled={busyMode !== null}
-              onClick={() => void handleAction("confirm_run")}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Play className="h-3.5 w-3.5" />
-              {busyMode === "confirm_run" ? "创建并巡检中..." : "确认并立即巡检一次"}
-            </button>
-            <button
-              type="button"
-              disabled={busyMode !== null}
-              onClick={() => void handleAction("confirm")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
-            >
+            <Button variant="primary" disabled={busy} onClick={() => void handleAction("confirm_run")}>
+              {busyMode === "confirm_run" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+              ) : error ? (
+                <RefreshCw className="h-3.5 w-3.5" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              {busyMode === "confirm_run" ? "创建并巡检中…" : error ? "重试" : "确认并立即巡检"}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => void handleAction("confirm")}>
               <Check className="h-3.5 w-3.5" />
-              {busyMode === "confirm" ? "处理中..." : "仅确认创建"}
-            </button>
+              {busyMode === "confirm" ? "创建中…" : "仅确认创建"}
+            </Button>
           </>
         ) : (
-          <button
-            type="button"
-            disabled={busyMode !== null}
-            onClick={() => void handleAction("confirm")}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-50"
-          >
-            <Check className="h-3.5 w-3.5" />
-            {busyMode === "confirm" ? "执行中..." : "确认执行变更"}
-          </button>
+          <Button variant="primary" disabled={busy} onClick={() => void handleAction("confirm")}>
+            {busyMode === "confirm" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Check className="h-3.5 w-3.5" />
+            )}
+            {busyMode === "confirm" ? "执行中…" : `确认${meta.label.slice(0, 2)}`}
+          </Button>
         )}
 
-        <button
-          type="button"
-          disabled={busyMode !== null}
-          onClick={() => void handleAction("reject")}
-          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
-        >
-          <X className="h-3.5 w-3.5" />
-          {busyMode === "reject" ? "取消中..." : "暂不执行"}
-        </button>
+        {!busy && (
+          <>
+            <Button variant="ghost" onClick={() => void handleAction("reject")}>
+              暂不执行
+            </Button>
+            <span className="ml-auto hidden text-caption text-fg-3 sm:inline">也可以直接回复修改</span>
+          </>
+        )}
       </div>
     </div>
   );

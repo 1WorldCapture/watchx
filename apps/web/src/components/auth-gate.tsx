@@ -1,8 +1,9 @@
 "use client";
 
 import type { UserProfile } from "@watchx/shared";
-import { Radar } from "lucide-react";
+import { AlertTriangle, Loader2, Radar } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { Button } from "./ui";
 
 interface AuthGateProps {
   onAuthenticated: (user: UserProfile) => void;
@@ -48,80 +49,70 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
     }
   }
 
+  const inputClass =
+    "h-10 w-full rounded-control border border-line-strong bg-surface px-3 text-body text-fg outline-none placeholder:text-fg-3 focus:border-fg-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal-500";
+
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <div className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-10">
+      <div className="w-full max-w-md rounded-card border border-line bg-surface p-6 shadow-card sm:p-8">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
+          <div className="flex h-10 w-10 items-center justify-center rounded-card bg-ink text-white">
             <Radar className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-slate-900">WatchX</h1>
-            <p className="text-xs text-slate-500">AI 持续追踪与情报订阅工作台</p>
+            <h1 className="text-title-lg font-semibold text-fg">WatchX</h1>
+            <p className="text-caption text-fg-3">让 Agent 替你持续盯住关心的人和事</p>
           </div>
         </div>
 
-        <div className="mb-6 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-sm">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("login");
-              setError(null);
-            }}
-            className={`rounded-md py-1.5 font-medium transition ${
-              mode === "login"
-                ? "bg-white text-slate-900 shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            登录
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("register");
-              setError(null);
-            }}
-            className={`rounded-md py-1.5 font-medium transition ${
-              mode === "register"
-                ? "bg-white text-slate-900 shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            注册账号
-          </button>
+        <div className="mb-6 grid grid-cols-2 rounded-control bg-subtle p-1 text-body-sm" role="tablist">
+          {(["login", "register"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => {
+                setMode(m);
+                setError(null);
+              }}
+              className={`h-8 rounded-tag font-medium transition-colors duration-[120ms] ${
+                mode === m ? "bg-surface text-fg shadow-card" : "text-fg-2 hover:text-fg"
+              }`}
+            >
+              {m === "login" ? "登录" : "注册账号"}
+            </button>
+          ))}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === "register" && (
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">
-                昵称（可选）
-              </label>
+            <label className="block">
+              <span className="mb-1.5 block text-caption font-medium text-fg-2">昵称（可选）</span>
               <input
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="例如：Alex"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className={inputClass}
               />
-            </div>
+            </label>
           )}
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">邮箱</label>
+          <label className="block">
+            <span className="mb-1.5 block text-caption font-medium text-fg-2">邮箱</span>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className={inputClass}
             />
-          </div>
+          </label>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">密码</label>
+          <label className="block">
+            <span className="mb-1.5 block text-caption font-medium text-fg-2">密码</span>
             <input
               type="password"
               required
@@ -129,23 +120,21 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="至少 8 位字符"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className={inputClass}
             />
-          </div>
+          </label>
 
           {error && (
-            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-              {error}
-            </p>
+            <div className="flex items-start gap-2.5 rounded-control bg-danger-bg px-3 py-2.5 text-body-sm text-danger-fg">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
           )}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-lg bg-slate-900 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 disabled:opacity-50"
-          >
-            {submitting ? "处理中..." : mode === "login" ? "进入工作台" : "创建我的工作台"}
-          </button>
+          <Button type="submit" variant="primary" size="lg" disabled={submitting} className="w-full">
+            {submitting && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />}
+            {submitting ? "处理中…" : mode === "login" ? "进入工作台" : "创建我的工作台"}
+          </Button>
         </form>
       </div>
     </div>

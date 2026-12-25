@@ -4,15 +4,15 @@ import { CopilotKitProvider, type Message as AgUiMessage } from "@copilotkit/rea
 import type { TopicPortfolioItem, TopicStatus, UserProfile } from "@watchx/shared";
 import {
   Activity,
+  Check,
   ChevronLeft,
-  Clock,
   Layers,
+  Loader2,
   LogOut,
   MessageSquare,
   PanelRight,
   Radar,
   RefreshCw,
-  Sparkles,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -24,6 +24,7 @@ import {
   fetchTopics,
   fetchUsageSummary,
   formatCadence,
+  formatRelativeTime,
   logoutUser,
   markUpdateAsRead,
   rejectTopicProposal,
@@ -37,6 +38,7 @@ import {
 import { AuthGate } from "./auth-gate";
 import { MasterChatPane } from "./master-chat-pane";
 import { TopicInspector } from "./topic-inspector";
+import { Button, CountBadge, StatusDot, TOPIC_STATUS, TopicStatusBadge } from "./ui";
 import { UpdatesFeed } from "./updates-feed";
 
 type ActiveView = "chat" | "topics" | "feed";
@@ -200,7 +202,7 @@ export function WorkspaceShell() {
     async (proposalId: string) => {
       await rejectTopicProposal(proposalId);
       setPendingProposals((prev) => prev.filter((p) => p.id !== proposalId));
-      showToast("已取消该变更提案");
+      showToast("已取消这条提案");
     },
     [showToast],
   );
@@ -223,7 +225,7 @@ export function WorkspaceShell() {
       loadWorkspaceData(),
       loadSelectedTopicDetail(topicId),
     ]);
-    const label = status === "active" ? "已恢复巡检" : status === "paused" ? "已暂停巡检" : "已归档";
+    const label = status === "active" ? "已恢复巡检" : status === "paused" ? "已暂停巡检" : "已归档，后台巡检已停止";
     showToast(label);
   }
 
@@ -244,8 +246,9 @@ export function WorkspaceShell() {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-slate-50 text-sm text-slate-500">
-        正在加载 WatchX 工作台...
+      <div className="flex min-h-dvh items-center justify-center gap-2 bg-canvas text-body-sm text-fg-3">
+        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+        正在打开 WatchX 工作台…
       </div>
     );
   }
@@ -267,138 +270,116 @@ export function WorkspaceShell() {
     ? (topicDetail?.updates ?? updates.filter((u) => u.topicId === selectedTopic.id))
     : updates;
 
+  const navItemClass = (current: boolean) =>
+    `flex h-9 w-full items-center gap-2.5 rounded-control px-2.5 text-body-sm font-medium transition-colors duration-[120ms] ${
+      current ? "bg-muted text-fg" : "text-fg-2 hover:bg-subtle hover:text-fg"
+    }`;
+
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white">
+      <div className="flex h-[60px] shrink-0 items-center justify-between px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-control bg-ink text-white">
             <Radar className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-slate-900">WatchX</div>
-            <div className="truncate text-[11px] text-slate-500">{user.displayName}</div>
+            <div className="text-body font-semibold text-fg">WatchX</div>
+            <div className="truncate text-caption text-fg-3">{user.displayName}</div>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          title="退出登录"
-          className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-        >
+        <Button variant="icon" size="sm" onClick={handleLogout} title="退出登录" aria-label="退出登录">
           <LogOut className="h-4 w-4" />
-        </button>
+        </Button>
       </div>
 
-      <div className="space-y-1 p-3">
+      <div className="space-y-0.5 px-2.5">
         <button
           type="button"
+          aria-current={activeView === "chat" && !selectedTopicId ? "page" : undefined}
           onClick={() => {
             setSelectedTopicId(null);
             setActiveView("chat");
           }}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-            activeView === "chat" && !selectedTopicId
-              ? "bg-slate-900 text-white"
-              : "text-slate-700 hover:bg-slate-100"
-          }`}
+          className={navItemClass(activeView === "chat" && !selectedTopicId)}
         >
           <MessageSquare className="h-4 w-4" />
           <span>主助手对话</span>
           {pendingProposals.length > 0 && (
-            <span className="ml-auto rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-semibold text-white">
-              {pendingProposals.length} 提案
+            <span className="ml-auto">
+              <CountBadge tone="warning">{pendingProposals.length} 待确认</CountBadge>
             </span>
           )}
         </button>
 
         <button
           type="button"
+          aria-current={activeView === "feed" && !selectedTopicId ? "page" : undefined}
           onClick={() => {
             setSelectedTopicId(null);
             setActiveView("feed");
           }}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-            activeView === "feed" && !selectedTopicId
-              ? "bg-slate-900 text-white"
-              : "text-slate-700 hover:bg-slate-100"
-          }`}
+          className={navItemClass(activeView === "feed" && !selectedTopicId)}
         >
           <Activity className="h-4 w-4" />
           <span>最新动态</span>
           {totalUnread > 0 && (
-            <span className="ml-auto rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-              {totalUnread}
+            <span className="ml-auto">
+              <CountBadge tone="signal">{totalUnread}</CountBadge>
             </span>
           )}
         </button>
       </div>
 
-      <div className="mt-1 flex items-center justify-between px-4 pb-2 text-xs font-medium tracking-wide text-slate-400 uppercase">
-        <span>关注主题 ({topics.length})</span>
-      </div>
+      <div className="px-5 pt-4 pb-1 text-caption font-medium text-fg-3">关注主题 · {topics.length}</div>
 
-      <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+      <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-4">
         {topics.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-500">
-            还没有追踪主题。直接在「主助手对话」里告诉我你想持续关注的人、公司或事件。
+          <div className="mx-2.5 mt-1 rounded-card border border-dashed border-line-strong p-3 text-body-sm text-fg-2">
+            还没有关注主题。在主助手对话里告诉我你想持续关注的人、公司或事件。
           </div>
         ) : (
-          topics.map((topic) => (
-            <button
-              key={topic.id}
-              type="button"
-              onClick={() => {
-                setSelectedTopicId(topic.id);
-                setActiveView("topics");
-              }}
-              className={`w-full rounded-lg border px-3 py-2.5 text-left transition ${
-                selectedTopicId === topic.id
-                  ? "border-slate-900 bg-slate-50"
-                  : "border-transparent hover:bg-slate-100"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-sm font-medium text-slate-900">
+          topics.map((topic) => {
+            const current = selectedTopicId === topic.id;
+            const status = TOPIC_STATUS[topic.status];
+            return (
+              <button
+                key={topic.id}
+                type="button"
+                aria-current={current ? "page" : undefined}
+                onClick={() => {
+                  setSelectedTopicId(topic.id);
+                  setActiveView("topics");
+                }}
+                className={`grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 rounded-control px-2.5 py-2 text-left transition-colors duration-[120ms] ${
+                  current ? "bg-muted" : "hover:bg-subtle"
+                }`}
+              >
+                <span
+                  className={`truncate text-body-sm text-fg ${topic.unreadCount > 0 ? "font-semibold" : "font-medium"}`}
+                >
                   {topic.title}
                 </span>
-                {topic.unreadCount > 0 && (
-                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    {topic.unreadCount}
-                  </span>
-                )}
-              </div>
-              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-                <Clock className="h-3 w-3 shrink-0" />
-                <span>{formatCadence(topic.cadenceMinutes)}</span>
-                <span>·</span>
+                {topic.unreadCount > 0 ? <CountBadge tone="signal">{topic.unreadCount}</CountBadge> : <span />}
+                {/* fg-3 on the selected muted background is only 4.17:1, so selected rows use fg-2 */}
                 <span
-                  className={
-                    topic.status === "active"
-                      ? "text-emerald-600"
-                      : topic.status === "paused"
-                        ? "text-amber-600"
-                        : "text-slate-400"
-                  }
+                  className={`col-span-2 flex items-center gap-1.5 text-caption ${current ? "text-fg-2" : "text-fg-3"}`}
                 >
-                  {topic.status === "active"
-                    ? "运行中"
-                    : topic.status === "paused"
-                      ? "已暂停"
-                      : topic.status}
+                  <StatusDot tone={status.tone} />
+                  <span className="truncate">
+                    {topic.status === "active"
+                      ? `${formatCadence(topic.cadenceMinutes)}${topic.lastRunAt ? ` · ${formatRelativeTime(topic.lastRunAt)}巡检` : ""}`
+                      : `${status.label} · ${formatCadence(topic.cadenceMinutes)}`}
+                  </span>
                 </span>
-              </div>
-            </button>
-          ))
+              </button>
+            );
+          })
         )}
       </div>
 
-      <div className="border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
-        <div className="flex items-center justify-between">
-          <span>估算消耗（观测中）</span>
-          <span className="font-mono font-medium text-slate-800">
-            {(usage?.totalCredits ?? 0).toFixed(3)} cr
-          </span>
-        </div>
+      <div className="flex items-center justify-between border-t border-line px-5 py-3 text-caption text-fg-3">
+        <span>估算消耗</span>
+        <span className="font-medium text-fg tabular-nums">{(usage?.totalCredits ?? 0).toFixed(3)} 积分</span>
       </div>
     </div>
   );
@@ -413,77 +394,63 @@ export function WorkspaceShell() {
       messageFilter={latestUserMessageFilter}
       enableInspector={false}
     >
-      <div className="flex h-dvh w-full overflow-hidden bg-slate-50">
+      <div className="flex h-dvh w-full overflow-hidden bg-canvas">
         {/* Desktop (>=1024px) & Tablet (>=768px) Left Navigation / Topics Column */}
-        <aside className="hidden w-72 shrink-0 border-r border-slate-200 bg-white md:block">
+        <aside className="hidden w-[280px] shrink-0 border-r border-line bg-surface md:block">
           {sidebarContent}
         </aside>
 
         {/* Center Primary Pane (Mobile full-width / Tablet right / Desktop middle) */}
-        <main className="flex min-w-0 flex-1 flex-col bg-white pb-16 md:pb-0">
-          <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-2">
+        <main className="flex min-w-0 flex-1 flex-col bg-surface pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
+          <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+            <div className="flex min-w-0 items-center gap-1.5">
               {selectedTopic && (
-                <button
-                  type="button"
+                <Button
+                  variant="icon"
+                  size="sm"
                   onClick={() => setSelectedTopicId(null)}
-                  className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 md:hidden"
+                  className="md:hidden"
                   aria-label="返回主题列表"
                 >
                   <ChevronLeft className="h-4 w-4" />
-                </button>
+                </Button>
               )}
-              <Sparkles className="h-4 w-4 shrink-0 text-slate-700" />
-              <h2 className="truncate text-sm font-semibold text-slate-900">
+              <h2 className="truncate text-body font-semibold text-fg">
                 {selectedTopic
                   ? selectedTopic.title
                   : activeView === "feed"
-                    ? "全部主题最新进展"
+                    ? "最新动态"
                     : activeView === "topics"
-                      ? "我的关注主题"
-                      : "WatchX 主助手"}
+                      ? "关注主题"
+                      : "主助手"}
               </h2>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
+            <div className="flex items-center gap-1">
+              <Button
+                variant="icon"
+                size="sm"
                 disabled={refreshing}
                 onClick={() => {
                   void loadWorkspaceData();
                   if (selectedTopicId) void loadSelectedTopicDetail(selectedTopicId);
                 }}
-                title="刷新数据"
-                className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40"
+                title="刷新"
+                aria-label="刷新"
+                className="disabled:bg-transparent"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-              </button>
+                <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin motion-reduce:animate-none" : ""}`} />
+              </Button>
 
-              <button
-                type="button"
-                onClick={() => setInspectorOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 lg:hidden"
-              >
+              <Button variant="secondary" size="sm" onClick={() => setInspectorOpen(true)} className="lg:hidden">
                 <PanelRight className="h-3.5 w-3.5" />
                 详情
-              </button>
+              </Button>
             </div>
           </header>
 
-          {toast && (
-            <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-800">
-              {toast}
-            </div>
-          )}
-
           {/* Master Chat Pane stays mounted so active AG-UI streams persist across tab switches */}
-          <div
-            className={
-              showingChat
-                ? "min-h-0 flex-1 overflow-hidden p-3 sm:p-5"
-                : "hidden"
-            }
-          >
+          <div className={showingChat ? "min-h-0 flex-1 overflow-hidden p-3 sm:p-5" : "hidden"}>
             <MasterChatPane
               userId={user.id}
               displayName={user.displayName}
@@ -497,12 +464,12 @@ export function WorkspaceShell() {
           </div>
 
           {!showingChat && (
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className="min-h-0 flex-1 overflow-y-auto bg-canvas p-3 sm:p-5">
               {activeView === "topics" && !selectedTopic ? (
-                <div className="space-y-2.5">
+                <div className="mx-auto max-w-[680px] space-y-2">
                   {topics.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-500">
-                      暂无关注主题，去「对话」标签页告诉主助手你想追踪的内容。
+                    <div className="rounded-card border border-dashed border-line-strong bg-surface p-8 text-center text-body-sm text-fg-2">
+                      还没有关注主题，去「对话」告诉主助手你想追踪的内容。
                     </div>
                   ) : (
                     topics.map((topic) => (
@@ -510,20 +477,21 @@ export function WorkspaceShell() {
                         key={topic.id}
                         type="button"
                         onClick={() => setSelectedTopicId(topic.id)}
-                        className="w-full rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-slate-400"
+                        className="w-full rounded-card border border-line bg-surface p-4 text-left transition-colors duration-[120ms] hover:border-line-strong"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-900">{topic.title}</span>
-                          {topic.unreadCount > 0 && (
-                            <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                              {topic.unreadCount} 未读
-                            </span>
-                          )}
+                          <span
+                            className={`truncate text-body text-fg ${topic.unreadCount > 0 ? "font-semibold" : "font-medium"}`}
+                          >
+                            {topic.title}
+                          </span>
+                          {topic.unreadCount > 0 && <CountBadge tone="signal">{topic.unreadCount}</CountBadge>}
                         </div>
-                        <p className="mt-1 text-xs text-slate-600">{topic.summary}</p>
-                        <div className="mt-2 text-[11px] text-slate-400">
-                          {formatCadence(topic.cadenceMinutes)} · {topic.status} · v
-                          {topic.currentSpecVersion}
+                        <p className="mt-1 text-body-sm text-fg-2">{topic.summary}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-fg-3">
+                          <TopicStatusBadge status={topic.status} />
+                          <span>{formatCadence(topic.cadenceMinutes)}</span>
+                          {topic.lastRunAt && <span>· {formatRelativeTime(topic.lastRunAt)}巡检</span>}
                         </div>
                       </button>
                     ))
@@ -543,7 +511,7 @@ export function WorkspaceShell() {
         </main>
 
         {/* Desktop (>=1024px) Right Inspector Column */}
-        <aside className="hidden w-80 shrink-0 border-l border-slate-200 bg-white lg:block">
+        <aside className="hidden w-80 shrink-0 border-l border-line bg-surface lg:block">
           <TopicInspector
             selectedTopicId={selectedTopicId}
             detail={topicDetail}
@@ -556,12 +524,9 @@ export function WorkspaceShell() {
 
         {/* Tablet & Mobile Slide-over Inspector Drawer */}
         {inspectorOpen && (
-          <div
-            className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 lg:hidden"
-            onClick={() => setInspectorOpen(false)}
-          >
+          <div className="fixed inset-0 z-50 flex justify-end bg-fg/30 lg:hidden" onClick={() => setInspectorOpen(false)}>
             <div
-              className="h-full w-80 max-w-[85vw] bg-white shadow-xl"
+              className="h-full w-[360px] max-w-[85vw] bg-surface shadow-dialog"
               onClick={(e) => e.stopPropagation()}
             >
               <TopicInspector
@@ -577,55 +542,48 @@ export function WorkspaceShell() {
           </div>
         )}
 
+        {/* Toast confirms the action that just finished; ink background regardless of outcome */}
+        {toast && (
+          <div
+            role="status"
+            className="fixed bottom-[calc(68px+env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[min(420px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-control bg-ink py-2.5 pr-3 pl-3.5 text-body-sm text-white shadow-popover md:bottom-6"
+          >
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>{toast}</span>
+          </div>
+        )}
+
         {/* Mobile (<768px) Bottom Tab Navigation */}
-        <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-slate-200 bg-white md:hidden">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedTopicId(null);
-              setActiveView("chat");
-            }}
-            className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
-              activeView === "chat" && !selectedTopicId ? "text-slate-900" : "text-slate-500"
-            }`}
-          >
-            <MessageSquare className="h-4 w-4" />
-            <span>对话</span>
-            {pendingProposals.length > 0 && (
-              <span className="absolute top-1.5 right-6 h-2 w-2 rounded-full bg-emerald-500" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedTopicId(null);
-              setActiveView("topics");
-            }}
-            className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
-              activeView === "topics" || selectedTopicId ? "text-slate-900" : "text-slate-500"
-            }`}
-          >
-            <Layers className="h-4 w-4" />
-            <span>主题 ({topics.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedTopicId(null);
-              setActiveView("feed");
-            }}
-            className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium ${
-              activeView === "feed" && !selectedTopicId ? "text-slate-900" : "text-slate-500"
-            }`}
-          >
-            <Activity className="h-4 w-4" />
-            <span>动态</span>
-            {totalUnread > 0 && (
-              <span className="absolute top-1.5 right-6 h-2 w-2 rounded-full bg-blue-600" />
-            )}
-          </button>
+        <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+          {(
+            [
+              { key: "chat", label: "对话", Icon: MessageSquare, pip: pendingProposals.length > 0 ? "bg-warning-dot" : null },
+              { key: "topics", label: "主题", Icon: Layers, pip: null },
+              { key: "feed", label: "动态", Icon: Activity, pip: totalUnread > 0 ? "bg-signal-500" : null },
+            ] as const
+          ).map(({ key, label, Icon, pip }) => {
+            const current = key === "topics" ? activeView === "topics" || Boolean(selectedTopicId) : activeView === key && !selectedTopicId;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-current={current ? "page" : undefined}
+                onClick={() => {
+                  setSelectedTopicId(null);
+                  setActiveView(key);
+                }}
+                className={`relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-[14px] font-medium ${
+                  current ? "text-fg" : "text-fg-3"
+                }`}
+              >
+                <Icon className="h-[22px] w-[22px]" strokeWidth={current ? 2 : 1.75} />
+                <span>{label}</span>
+                {pip && (
+                  <span className={`absolute top-2 left-[calc(50%+6px)] h-2 w-2 rounded-full ring-2 ring-surface ${pip}`} />
+                )}
+              </button>
+            );
+          })}
         </nav>
       </div>
     </CopilotKitProvider>

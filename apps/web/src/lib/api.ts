@@ -216,6 +216,22 @@ export async function fetchUsageSummary(): Promise<UsageSummary> {
   return data.usage;
 }
 
+/** "刚刚" / "12 分钟前" / "3 小时前" / "昨天 14:50"; dates older than 7 days show as "12月18日". */
+export function formatRelativeTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  const diffMinutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
+  if (diffMinutes < 1) return "刚刚";
+  if (diffMinutes < 60) return `${diffMinutes} 分钟前`;
+  if (diffMinutes < 24 * 60) return `${Math.floor(diffMinutes / 60)} 小时前`;
+
+  const hhmm = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dayDiff = Math.ceil((startOfToday - date.getTime()) / 86_400_000);
+  if (dayDiff <= 1) return `昨天 ${hhmm}`;
+  if (dayDiff < 7) return `${dayDiff} 天前`;
+  return `${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
 export function formatCadence(minutes: number): string {
   if (minutes < 60) return `每 ${minutes} 分钟`;
   if (minutes % 1440 === 0) {

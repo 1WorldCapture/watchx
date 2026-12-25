@@ -1,17 +1,10 @@
 "use client";
 
-import type { TopicPortfolioItem, TopicStatus, UpdateImportance } from "@watchx/shared";
-import {
-  Activity,
-  CheckCheck,
-  ExternalLink,
-  Loader2,
-  Pause,
-  Play,
-  RefreshCw,
-} from "lucide-react";
-import { useState } from "react";
-import { type FeedUpdateItem, formatCadence } from "@/lib/api";
+import type { TopicPortfolioItem, TopicStatus, UpdateImportance, UpdateSource } from "@watchx/shared";
+import { Activity, AlertTriangle, CheckCheck, Pause, Play, RefreshCw } from "lucide-react";
+import { Fragment, type ReactNode, useState } from "react";
+import { type FeedUpdateItem, formatCadence, formatRelativeTime } from "@/lib/api";
+import { Badge, Button, TopicStatusBadge } from "./ui";
 
 interface UpdatesFeedProps {
   updates: FeedUpdateItem[];
@@ -24,11 +17,58 @@ interface UpdatesFeedProps {
   ) => Promise<void>;
 }
 
-const IMPORTANCE_BADGE: Record<UpdateImportance, { label: string; className: string }> = {
-  high: { label: "重要进展", className: "bg-rose-50 text-rose-700 border-rose-200" },
-  medium: { label: "新进展", className: "bg-blue-50 text-blue-700 border-blue-200" },
-  low: { label: "常规参考", className: "bg-slate-100 text-slate-600 border-slate-200" },
-};
+// Most briefs are "medium", so only "high" gets a color; coloring every brief would make the whole feed colorful.
+function ImportanceLabel({ importance }: { importance: UpdateImportance }) {
+  if (importance === "high") return <Badge tone="hot">重要进展</Badge>;
+  if (importance === "low") return <span className="shrink-0 text-fg-3">常规参考</span>;
+  return <span className="shrink-0 text-fg-2">新进展</span>;
+}
+
+/** Turns "[2]" markers into citation chips that link to the matching source. */
+function withCitations(text: string, sources: UpdateSource[]): ReactNode[] {
+  return text.split(/(\[\d+\])/g).map((part, i) => {
+    const match = /^\[(\d+)\]$/.exec(part);
+    const source = match ? sources[Number(match[1]) - 1] : undefined;
+    if (!match || !source) return <Fragment key={i}>{part}</Fragment>;
+    return (
+      <a
+        key={i}
+        href={source.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={source.title}
+        className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-muted px-1 align-[2px] text-[11px] leading-none font-semibold text-fg-2 no-underline hover:bg-line-strong"
+      >
+        {match[1]}
+      </a>
+    );
+  });
+}
+
+function BriefSummary({ markdown, sources }: { markdown: string; sources: UpdateSource[] }) {
+  const lines = markdown.split("\n").map((l) => l.trim()).filter(Boolean);
+  const isList = lines.length > 0 && lines.every((l) => /^[-*]\s+/.test(l));
+  if (isList) {
+    return (
+      <ul className="mt-2 list-disc space-y-0.5 pl-[18px] text-body text-fg-2 marker:text-fg-3">
+        {lines.map((line, i) => (
+          <li key={i}>{withCitations(line.replace(/^[-*]\s+/, "").replace(/\s+(\[\d+\])/g, "$1"), sources)}</li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <div className="mt-2 text-body whitespace-pre-wrap text-fg-2">{withCitations(markdown, sources)}</div>
+  );
+}
+
+function sourceHost(src: UpdateSource): string {
+  try {
+    return new URL(src.url).hostname.replace(/^www\./, "");
+  } catch {
+    return src.siteName ?? src.url;
+  }
+}
 
 export function UpdatesFeed({
   updates,
@@ -72,57 +112,26 @@ export function UpdatesFeed({
   }
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4">
+    <div className="mx-auto w-full max-w-[680px] space-y-3">
       {selectedTopic && (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="rounded-card border border-line bg-surface p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">{selectedTopic.title}</h3>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                    selectedTopic.status === "active"
-                      ? "bg-emerald-100 text-emerald-700"
-                      : "bg-slate-200 text-slate-600"
-                  }`}
-                >
-                  {selectedTopic.status === "active" ? "运行中" : selectedTopic.status}
-                </span>
+                <h3 className="text-title font-semibold text-fg">{selectedTopic.title}</h3>
+                <TopicStatusBadge status={selectedTopic.status} />
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">{selectedTopic.summary}</p>
-              <div className="mt-2 text-[11px] text-slate-500">
-                周期：{formatCadence(selectedTopic.cadenceMinutes)} · 规格 v
-                {selectedTopic.currentSpecVersion}
-                {selectedTopic.lastRunAt &&
-                  ` · 上次巡检 ${new Date(selectedTopic.lastRunAt).toLocaleString()}`}
+              <p className="mt-1 text-body-sm text-fg-2">{selectedTopic.summary}</p>
+              <div className="mt-2 text-caption text-fg-3">
+                {formatCadence(selectedTopic.cadenceMinutes)} · 追踪规则第 {selectedTopic.currentSpecVersion} 版
+                {selectedTopic.lastRunAt && ` · ${formatRelativeTime(selectedTopic.lastRunAt)}巡检`}
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              {onTriggerRun && (
-                <button
-                  type="button"
-                  disabled={runningNow}
-                  onClick={() => void handleRunNow()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {runningNow ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  {runningNow ? "巡检中..." : "立即巡检"}
-                </button>
-              )}
-
               {onToggleStatus &&
                 (selectedTopic.status === "active" || selectedTopic.status === "paused") && (
-                  <button
-                    type="button"
-                    disabled={toggling}
-                    onClick={() => void handleToggleStatus()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
-                  >
+                  <Button variant="ghost" size="sm" disabled={toggling} onClick={() => void handleToggleStatus()}>
                     {selectedTopic.status === "active" ? (
                       <>
                         <Pause className="h-3.5 w-3.5" />
@@ -134,96 +143,99 @@ export function UpdatesFeed({
                         恢复
                       </>
                     )}
-                  </button>
+                  </Button>
                 )}
+              {onTriggerRun && (
+                <Button variant="secondary" size="sm" disabled={runningNow} onClick={() => void handleRunNow()}>
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${runningNow ? "animate-spin motion-reduce:animate-none" : ""}`}
+                  />
+                  {runningNow ? "巡检中…" : "立即巡检"}
+                </Button>
+              )}
             </div>
           </div>
 
           {feedback && (
-            <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
-              {feedback}
-            </div>
+            <div className="mt-3 rounded-control bg-subtle px-3 py-2 text-body-sm text-fg-2">{feedback}</div>
           )}
           {error && (
-            <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700">
-              {error}
+            <div className="mt-3 flex items-start gap-2.5 rounded-control bg-danger-bg px-3 py-2 text-body-sm text-danger-fg">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
             </div>
           )}
         </div>
       )}
 
       {updates.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
-          <Activity className="mx-auto mb-2 h-6 w-6 text-slate-400" />
-          <div className="text-sm font-medium text-slate-800">暂无增量进展简报</div>
-          <p className="mt-1 text-xs text-slate-500">
+        <div className="rounded-card border border-dashed border-line-strong bg-surface px-6 py-8 text-center">
+          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-card bg-subtle text-fg-3">
+            <Activity className="h-4 w-4" />
+          </div>
+          <div className="text-title font-semibold text-fg">还没有新进展</div>
+          <p className="mx-auto mt-1 max-w-[320px] text-body-sm text-fg-2">
             {selectedTopic
-              ? "点击上方「立即巡检」立刻跑一次抓取比对，或等待后台定时唤醒。"
-              : "在「主助手对话」中创建关注主题后，后台 Topic Agent 会持续在这里输出去重后的增量简报。"}
+              ? "后台会按周期自动巡检，有值得汇报的变化时出现在这里。"
+              : "在主助手对话里创建关注主题后，后台会持续把去重后的新进展推送到这里。"}
           </p>
         </div>
       ) : (
-        updates.map((item) => {
-          const badge = IMPORTANCE_BADGE[item.importance] ?? IMPORTANCE_BADGE.medium;
-          return (
-            <article
-              key={item.id}
-              className={`rounded-2xl border bg-white p-4 shadow-2xs transition ${
-                item.isRead ? "border-slate-200" : "border-blue-200 ring-1 ring-blue-100"
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                <div className="flex items-center gap-2">
-                  {!item.isRead && <span className="h-2 w-2 rounded-full bg-blue-600" />}
-                  {item.topicTitle && !selectedTopic && (
-                    <span className="font-medium text-slate-800">{item.topicTitle}</span>
-                  )}
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.className}`}
-                  >
-                    {badge.label}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span>{new Date(item.createdAt).toLocaleString()}</span>
-                  {!item.isRead && (
-                    <button
-                      type="button"
-                      onClick={() => void onMarkRead(item.id)}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                    >
-                      <CheckCheck className="h-3 w-3" />
-                      标为已读
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <h3 className="mt-2 text-sm font-semibold text-slate-900">{item.title}</h3>
-              <div className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-                {item.summaryMd}
-              </div>
-
-              {item.sources.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2.5">
-                  {item.sources.map((src, idx) => (
-                    <a
-                      key={`${item.id}-src-${idx}`}
-                      href={src.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex max-w-full items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-600 transition hover:border-slate-400 hover:text-slate-900"
-                    >
-                      <ExternalLink className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{src.title || src.siteName || src.url}</span>
-                    </a>
-                  ))}
-                </div>
+        updates.map((item) => (
+          <article
+            key={item.id}
+            className={`rounded-card border bg-surface p-4 transition-[border-color,box-shadow] duration-200 ease-wx ${
+              item.isRead ? "border-line" : "border-signal-100 shadow-[inset_3px_0_0_var(--color-signal-500)]"
+            }`}
+          >
+            <div className="flex items-center gap-2 text-caption whitespace-nowrap text-fg-3">
+              {!item.isRead && <span className="h-2 w-2 shrink-0 rounded-full bg-signal-500" aria-label="未读" />}
+              {item.topicTitle && !selectedTopic && (
+                <span className="min-w-0 truncate font-medium text-fg">{item.topicTitle}</span>
               )}
-            </article>
-          );
-        })
+              <ImportanceLabel importance={item.importance} />
+              <time className="shrink-0" dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()}>
+                {formatRelativeTime(item.createdAt)}
+              </time>
+              {!item.isRead && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto"
+                  aria-label="标为已读"
+                  onClick={() => void onMarkRead(item.id)}
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">标为已读</span>
+                </Button>
+              )}
+            </div>
+
+            <h3 className="mt-2 text-title font-semibold text-fg">{item.title}</h3>
+            <BriefSummary markdown={item.summaryMd} sources={item.sources} />
+
+            {item.sources.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
+                {item.sources.map((src, idx) => (
+                  <a
+                    key={`${item.id}-src-${idx}`}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={src.url}
+                    className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-tag bg-subtle pr-2.5 pl-2 text-caption text-fg-2 transition-colors hover:bg-muted hover:text-fg"
+                  >
+                    <span className="font-semibold text-fg-3 tabular-nums">{idx + 1}</span>
+                    <span className="truncate">
+                      {sourceHost(src)}
+                      {src.title ? ` · ${src.title}` : ""}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            )}
+          </article>
+        ))
       )}
     </div>
   );

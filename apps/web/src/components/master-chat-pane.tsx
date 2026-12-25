@@ -6,7 +6,7 @@ import {
   useConfigureSuggestions,
   useDefaultRenderTool,
 } from "@copilotkit/react-core/v2";
-import { AlertTriangle, CheckCircle2, FileCheck2, Loader2, Sparkles } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import type { TopicProposalItem } from "@/lib/api";
 import { ProposalCard } from "./proposal-card";
@@ -34,6 +34,14 @@ const TOOL_LABELS: Record<string, string> = {
   pause_or_resume_topic: "调整运行状态",
   trigger_topic_run: "触发立即巡检",
 };
+
+function greeting(now: Date = new Date()): string {
+  const hour = now.getHours();
+  if (hour < 5) return "夜深了";
+  if (hour < 12) return "早上好";
+  if (hour < 18) return "下午好";
+  return "晚上好";
+}
 
 function summarizeToolParameters(name: string, params: unknown): string | null {
   if (!params || typeof params !== "object") return null;
@@ -142,9 +150,9 @@ export function MasterChatPane({
         if (name === "propose_topic_action") {
           if (status !== "complete") {
             return (
-              <div className="my-2 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
-                <Loader2 className="h-4 w-4 animate-spin text-slate-700" />
-                <span>正在为你生成结构化主题变更提案...</span>
+              <div className="my-1 flex min-h-[26px] items-center gap-2 text-body-sm text-fg">
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-fg-3 motion-reduce:animate-none" />
+                <span className="font-medium">正在生成提案…</span>
               </div>
             );
           }
@@ -167,11 +175,9 @@ export function MasterChatPane({
           }
 
           return (
-            <div className="my-1.5 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs text-emerald-800">
-              <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                已处理变更提案{parsed?.diffSummary ? `：${parsed.diffSummary}` : ""}
-              </span>
+            <div className="my-2 flex items-center gap-2 rounded-card bg-subtle px-3.5 py-2.5 text-body-sm text-fg-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>已处理提案{parsed?.diffSummary ? `：${parsed.diffSummary}` : ""}</span>
             </div>
           );
         }
@@ -181,14 +187,15 @@ export function MasterChatPane({
         const running = status !== "complete";
 
         return (
-          <div className="my-1 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">
+          // Agent step row: muted "action · argument"; the running step is darker.
+          <div className="flex min-h-[26px] max-w-full items-center gap-2 text-body-sm text-fg-3">
             {running ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600" />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
             ) : (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              <Check className="h-3.5 w-3.5 shrink-0" />
             )}
-            <span className="font-medium text-slate-800">{label}</span>
-            {detail && <span className="truncate text-slate-500">· {detail}</span>}
+            <span className={`shrink-0 font-medium ${running ? "text-fg" : "text-fg-2"}`}>{label}</span>
+            {detail && <span className="truncate">· {detail}</span>}
           </div>
         );
       },
@@ -213,21 +220,20 @@ export function MasterChatPane({
   return (
     <div className="watchx-copilot-chat mx-auto flex h-full w-full max-w-3xl flex-col">
       {!llmConfigured && (
-        <div className="mb-3 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <div className="mb-3 flex items-start gap-2.5 rounded-control bg-warning-bg px-3 py-2.5 text-body-sm text-warning-fg">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <span className="font-semibold">模型接口尚未配置：</span>
-            请在 Worker 环境变量中配置{" "}
-            <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">LLM_BASE_URL</code>、
-            <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">LLM_API_KEY</code> 与{" "}
-            <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">LLM_MODEL</code>{" "}
-            后即可开启真实对话。
+            <span className="font-semibold">平台模型密钥未配置，主助手暂时无法回复。</span>
+            在 Worker 环境变量中配置{" "}
+            <code className="rounded-[4px] bg-white/60 px-1 font-mono text-caption">LLM_BASE_URL</code>、
+            <code className="rounded-[4px] bg-white/60 px-1 font-mono text-caption">LLM_API_KEY</code> 和{" "}
+            <code className="rounded-[4px] bg-white/60 px-1 font-mono text-caption">LLM_MODEL</code> 后即可对话。
           </div>
         </div>
       )}
 
       {fallbackPendingProposals.length > 0 && (
-        <div className="mb-3 space-y-2">
+        <div className="mb-3 space-y-3">
           {fallbackPendingProposals.map((proposal) => (
             <ProposalCard
               key={proposal.id}
@@ -256,17 +262,14 @@ export function MasterChatPane({
           }}
           welcomeScreen={({ input, suggestionView }) => (
             <div className="flex h-full flex-col justify-between gap-4 px-1 py-4">
-              <div className="my-auto space-y-4">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-6">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                    <Sparkles className="h-4 w-4 text-slate-700" />
-                    <span>你好，{displayName}。想让我帮你持续盯什么？</span>
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                    直接用自然语言告诉我你想关注的人、公司或事件。我会先查你已有的关注主题是否重叠，并实时调用网络检索做一次快速调研，再给你精准的新建、合并或拆分提案。
-                  </p>
-                </div>
-                {suggestionView}
+              <div className="my-auto space-y-3 text-center">
+                <h3 className="text-display font-semibold tracking-[-0.01em] text-fg">
+                  {greeting()}，{displayName}
+                </h3>
+                <p className="mx-auto max-w-md text-body-sm text-fg-2">
+                  告诉我你想持续关注的人、公司或事件。我会先查重、做一次快速调研，再给你提案，你确认后才会开始巡检。
+                </p>
+                <div className="pt-2">{suggestionView}</div>
               </div>
               {input}
             </div>
