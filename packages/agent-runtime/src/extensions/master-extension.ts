@@ -3,6 +3,7 @@ import { arr, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { TopicProposalPayloadSchema, TopicSpecSchema } from "@watchx/shared";
 import type { ToolRouter } from "@watchx/tools";
 import type { TopicExecutionPort, TopicRepositoryPort } from "../ports.js";
+import { createTwitterTools } from "../tools/twitter-tools.js";
 import { createWebTools } from "../tools/web-tools.js";
 
 export const MASTER_EXTENSION_NAME = "watchx.master";
@@ -45,7 +46,7 @@ const TopicSpecInputSchema = obj({
     }),
   ),
   updateCriteria: str({ description: "What counts as a meaningful new update worth reporting." }),
-  enabledCapabilities: opt(arr(str(), { description: "Default ['search', 'fetch']." })),
+  enabledCapabilities: opt(arr(str(), { description: "Default ['search', 'fetch', 'twitter']." })),
 });
 
 const ProposeActionParams = obj({
@@ -84,7 +85,7 @@ Your job is to have a natural, continuous conversation with the user and govern 
 Core behavioral rules:
 1. SILENT RECONNAISSANCE FIRST:
    - Whenever the user expresses interest in tracking a person, company, event, or ongoing story, ALWAYS check their existing Topics first using \`find_similar_topics\` (and \`get_topic_detail\` if overlap looks possible).
-   - When helpful to understand the subject's current state, key entities, or activity level, run 1–2 quick \`web_search\` (and optionally \`web_fetch\`) calls BEFORE asking the user questions.
+   - When helpful to understand the subject's current state, key entities, or activity level, run 1–2 quick \`web_search\` (and optionally \`web_fetch\`) or \`twitter_search\` (for X/Twitter accounts, posts, threads, or trends) calls BEFORE asking the user questions.
 2. CALIBRATED, NON-VERBOSE CLARIFICATION (不啰嗦):
    - Never interrogate the user with long checklists or repetitive forms.
    - If the user's request is already specific and has no overlap with existing Topics, do your quick verification and immediately create a concrete \`propose_topic_action\` with sensible defaults so they can confirm in 1 click or 1 reply.
@@ -105,6 +106,7 @@ Core behavioral rules:
  */
 export function createMasterExtension(deps: MasterExtensionDeps) {
   const webTools = createWebTools({ getToolRouter: deps.getToolRouter });
+  const twitterTools = createTwitterTools({ getToolRouter: deps.getToolRouter });
 
   const listTopicsTool = defineTool({
     name: "list_topics",
@@ -177,7 +179,7 @@ export function createMasterExtension(deps: MasterExtensionDeps) {
           preferredDomains: s.preferredDomains ?? [],
           exclusions: s.exclusions ?? [],
           cadenceMinutes: s.cadenceMinutes ?? args.cadenceMinutes ?? 60,
-          enabledCapabilities: s.enabledCapabilities ?? ["search", "fetch"],
+          enabledCapabilities: s.enabledCapabilities ?? ["search", "fetch", "twitter"],
         }),
       );
 
@@ -308,6 +310,7 @@ export function createMasterExtension(deps: MasterExtensionDeps) {
       getTopicDetailTool,
       getRecentUpdatesTool,
       ...webTools,
+      ...twitterTools,
       proposeTopicActionTool,
       confirmTopicProposalTool,
       pauseOrResumeTopicTool,

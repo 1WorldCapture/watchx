@@ -30,6 +30,18 @@ describe("calculateCredits", () => {
       durationMs: 0,
     });
     expect(credits).toBe(0.5);
+
+    const twitterCredits = calculateCredits({
+      category: "tool",
+      provider: "fxtwitter",
+      modelOrTool: "twitter",
+      inputTokens: 0,
+      cachedTokens: 0,
+      outputTokens: 0,
+      toolUnits: 2,
+      durationMs: 0,
+    });
+    expect(twitterCredits).toBe(0.1);
   });
 
   it("calculates runtime credits from durationMs", () => {

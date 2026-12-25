@@ -1,16 +1,19 @@
+import type { ToolCapability } from "./types.js";
+
 export type ToolErrorCode =
   | "INVALID_REQUEST"
   | "UNAUTHORIZED"
   | "INSUFFICIENT_CREDITS"
   | "RATE_LIMITED"
   | "QUOTA_EXHAUSTED"
+  | "SERVICE_UNAVAILABLE"
   | "UPSTREAM_ERROR"
   | "NETWORK_ERROR"
   | "PROVIDER_NOT_CONFIGURED";
 
 export interface ToolProviderErrorOptions {
   provider: string;
-  capability: "search" | "fetch";
+  capability: ToolCapability;
   code: ToolErrorCode;
   status?: number;
   retryable?: boolean;
@@ -21,7 +24,7 @@ export interface ToolProviderErrorOptions {
 
 export class ToolProviderError extends Error {
   readonly provider: string;
-  readonly capability: "search" | "fetch";
+  readonly capability: ToolCapability;
   readonly code: ToolErrorCode;
   readonly status?: number;
   readonly retryable: boolean;

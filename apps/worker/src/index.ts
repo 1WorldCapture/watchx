@@ -14,6 +14,7 @@ app.get("/healthz", (c) => {
   return c.json({
     ok: true,
     service: "watchx-worker",
+    environment: c.env.ENVIRONMENT ?? "local",
     runtime: "cloudflare-workers",
     timestamp: new Date().toISOString(),
   });

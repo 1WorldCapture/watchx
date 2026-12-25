@@ -44,6 +44,7 @@ export const DEFAULT_RATE_CARD: RateCard = {
   toolUnitRates: {
     "search:tinyfish": 0.2,
     "fetch:tinyfish": 0.1,
+    "twitter:fxtwitter": 0.05,
     "search:exa": 0.5,
     "search:tavily": 0.5,
   },

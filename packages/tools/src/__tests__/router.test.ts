@@ -116,7 +116,11 @@ describe("ToolRouter & ToolProviderRegistry", () => {
       { registry },
     );
 
-    expect(router.activeProviders).toEqual({ search: "exa", fetch: "tinyfish" });
+    expect(router.activeProviders).toEqual({
+      search: "exa",
+      fetch: "tinyfish",
+      twitter: "fxtwitter",
+    });
     const res = await router.search({ query: "semiconductors" });
     expect(res.provider).toBe("exa");
     expect(res.query).toBe("semiconductors:exa-secret");

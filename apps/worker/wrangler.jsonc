@@ -31,10 +31,73 @@
     }
   ],
   "vars": {
+    "ENVIRONMENT": "local",
     "LLM_BASE_URL": "https://api.fireworks.ai/inference/v1",
     "LLM_MODEL": "deepseek-v4p1-flash-1214-ultrafast",
     "SEARCH_PROVIDER": "tinyfish",
     "FETCH_PROVIDER": "tinyfish",
+    "TWITTER_PROVIDER": "fxtwitter",
+    "FXTWITTER_BASE_URL": "https://api.fxtwitter.com",
     "COOKIE_SECURE": "true"
+  },
+  "env": {
+    "dev": {
+      "name": "watchx-worker-dev",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "watchx-db-dev",
+          "database_id": "17c171c4-1647-4c93-87b4-4cca5c2fe5c5",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "USER_WORKSPACE",
+            "class_name": "UserWorkspace"
+          }
+        ]
+      },
+      "vars": {
+        "ENVIRONMENT": "dev",
+        "LLM_BASE_URL": "https://api.fireworks.ai/inference/v1",
+        "LLM_MODEL": "deepseek-v4p1-flash-1214-ultrafast",
+        "SEARCH_PROVIDER": "tinyfish",
+        "FETCH_PROVIDER": "tinyfish",
+        "TWITTER_PROVIDER": "fxtwitter",
+        "FXTWITTER_BASE_URL": "https://api.fxtwitter.com",
+        "COOKIE_SECURE": "true"
+      }
+    },
+    "production": {
+      "name": "watchx-worker",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "watchx-db",
+          "database_id": "260cb3b6-fa95-4a32-aa2e-ccc2cdb338ca",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "USER_WORKSPACE",
+            "class_name": "UserWorkspace"
+          }
+        ]
+      },
+      "vars": {
+        "ENVIRONMENT": "production",
+        "LLM_BASE_URL": "https://api.fireworks.ai/inference/v1",
+        "LLM_MODEL": "deepseek-v4p1-flash-1214-ultrafast",
+        "SEARCH_PROVIDER": "tinyfish",
+        "FETCH_PROVIDER": "tinyfish",
+        "TWITTER_PROVIDER": "fxtwitter",
+        "FXTWITTER_BASE_URL": "https://api.fxtwitter.com",
+        "COOKIE_SECURE": "true"
+      }
+    }
   }
 }

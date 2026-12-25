@@ -9,7 +9,7 @@ See [`docs/architecture.md`](./docs/architecture.md) for the complete architectu
 - **`apps/web`** — Next.js 15 App Router responsive Web UI (Mobile single-column bottom nav / Tablet 2-column / Desktop 3-column workspace) with same-origin `/api/*` proxy via Cloudflare Service Binding (`WATCHX_API`).
 - **`apps/worker`** — Hono API Worker, Web Crypto PBKDF2 + HttpOnly Cookie multi-tenant auth, Cloudflare D1 (Drizzle ORM), and per-user `UserWorkspace` Durable Object running `@earendil-works/pi-durable` via Cloudflare Agents SDK `PiHarness`.
 - **`packages/agent-runtime`** — Platform-managed OpenAI-compatible LLM provider (`@earendil-works/pi-ai`), Master Coordinator Agent extension (continuous chat, silent reconnaissance, overlap detection, confirmation proposals), Topic Agent extension (delta monitoring, dedup, upward signals), and hibernating durable scheduler (`sleepUntil` + DO Alarms).
-- **`packages/tools`** — Pluggable `SearchProvider` and `FetchProvider` capability abstractions with Phase 1 **TinyFish** (`TinySearch` + `TinyFetch`) implementations, short-TTL idempotent `ToolRouter` caching, and automatic Credits metering.
+- **`packages/tools`** — Pluggable `SearchProvider`, `FetchProvider`, and `TwitterProvider` capability abstractions with **TinyFish** (`TinySearch` + `TinyFetch`) and **FxEmbed / FxTwitter API v2** (`FxTwitterProvider`, with resilient fallback + tweet hydration), short-TTL idempotent `ToolRouter` caching, and automatic Credits metering.
 - **`packages/shared`** — Shared Zod domain schemas (`TopicSpec`, `TopicState`, `TopicProposal`, `TopicUpdate`) and deterministic `calculateCredits` RateCard converter.
 
 ## Local Development
@@ -27,7 +27,9 @@ LLM_API_KEY=sk-...
 LLM_MODEL=gpt-4.1-mini
 SEARCH_PROVIDER=tinyfish
 FETCH_PROVIDER=tinyfish
+TWITTER_PROVIDER=fxtwitter
 TINYFISH_API_KEY=tf-...
+FXTWITTER_BASE_URL=https://api.fxtwitter.com
 COOKIE_SECURE=false
 ```
 
@@ -38,25 +40,29 @@ pnpm dev:worker   # http://127.0.0.1:8787
 pnpm dev:web      # http://127.0.0.1:3000
 ```
 
-## Deploying to Cloudflare
+## Deploying to Cloudflare (`dev` & `production`)
 
-1. Create the D1 database and update `database_id` in `apps/worker/wrangler.jsonc`:
+WatchX defines two isolated Cloudflare environments in `apps/worker/wrangler.jsonc` and `apps/web/wrangler.jsonc`:
+
+| Environment | Worker | Web (OpenNext) | D1 Database |
+| :--- | :--- | :--- | :--- |
+| **`dev`** | `watchx-worker-dev` | `watchx-web-dev` | `watchx-db-dev` |
+| **`production`** | `watchx-worker` | `watchx-web` | `watchx-db` |
+
+1. Apply D1 migrations for the target environment:
    ```bash
-   pnpm --filter @watchx/worker exec wrangler d1 create watchx-db
-   pnpm --filter @watchx/worker db:migrate:remote
+   pnpm db:migrate:dev    # dev
+   pnpm db:migrate:prod   # production
    ```
-2. Configure Secrets on `watchx-worker`:
+2. Configure Secrets on the target Worker (`--env dev` or `--env production`):
    ```bash
-   pnpm --filter @watchx/worker exec wrangler secret put LLM_BASE_URL
-   pnpm --filter @watchx/worker exec wrangler secret put LLM_API_KEY
-   pnpm --filter @watchx/worker exec wrangler secret put LLM_MODEL
-   pnpm --filter @watchx/worker exec wrangler secret put TINYFISH_API_KEY
+   pnpm --filter @watchx/worker exec wrangler secret put LLM_API_KEY --env dev
+   pnpm --filter @watchx/worker exec wrangler secret put TINYFISH_API_KEY --env dev
    ```
-3. Deploy the Worker backend first (so the `WATCHX_API` Service Binding exists), then build & deploy Next.js Web:
+3. Deploy Worker backend + OpenNext Web frontend:
    ```bash
-   pnpm --filter @watchx/worker run deploy
-   pnpm --filter @watchx/web build:cf
-   pnpm --filter @watchx/web run deploy
+   pnpm deploy:dev    # deploys watchx-worker-dev + watchx-web-dev
+   pnpm deploy:prod   # deploys watchx-worker + watchx-web
    ```
 
 ## Scripts

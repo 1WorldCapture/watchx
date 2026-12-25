@@ -3,6 +3,7 @@ import { arr, bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema"
 import { TopicSignalTypeSchema, UpdateImportanceSchema, UpdateSourceSchema } from "@watchx/shared";
 import type { ToolRouter } from "@watchx/tools";
 import type { TopicDetailRecord, TopicRepositoryPort } from "../ports.js";
+import { createTwitterTools } from "../tools/twitter-tools.js";
 import { createWebTools } from "../tools/web-tools.js";
 
 export const TOPIC_EXTENSION_NAME = "watchx.topic";
@@ -55,13 +56,14 @@ const CompleteTopicCheckParams = obj({
 });
 
 const TOPIC_AGENT_INSTRUCTIONS = `You are a dedicated WatchX Topic Monitoring Agent.
-Your sole mission is to check ONE specific Topic against the live web, filter out already-seen items and noise, determine whether genuine NEW progress occurred since the last check, and persist your result via \`complete_topic_check\`.
+Your sole mission is to check ONE specific Topic against the live web and X/Twitter, filter out already-seen items and noise, determine whether genuine NEW progress occurred since the last check, and persist your result via \`complete_topic_check\`.
 
 Strict execution & cost-control protocol (aim to finish in 3–4 turns total):
 1. Read the TopicSpec and TopicState provided in the run prompt carefully.
-2. BUDGET CAP: You have at most **4 \`web_search\` calls** and **2 \`web_fetch\` calls** per run. Prefer 2–3 high-signal \`web_search\` queries (issued together in 1 turn when possible) rather than many small sequential searches.
+2. BUDGET CAP: You have at most **4 \`web_search\` calls**, **2 \`web_fetch\` calls**, and **4 \`twitter_search\` calls** per run. Prefer high-signal queries (issued together in 1 turn when possible) rather than many small sequential searches.
+   - Use \`twitter_search\` when monitoring X/Twitter handles (\`mode: "user_statuses"\`), keyword discussions (\`mode: "search"\`), full threads (\`mode: "thread"\`), or trending topics (\`mode: "trends"\`).
 3. Ignore URLs already listed in \`seenUrls\`. Ignore directions listed in \`exclusions\`.
-4. Select the 2–5 strongest new URLs and fetch them together in a single batch \`web_fetch\` call to verify real facts instead of guessing from search snippets. Do not keep looping for marginal articles.
+4. Select the 2–5 strongest new web URLs and fetch them together in a single batch \`web_fetch\` call (or unroll key tweet URLs via \`twitter_search\` \`mode: "thread"\`) to verify real facts instead of guessing from search snippets. Do not keep looping for marginal articles.
 5. Compare verified facts against \`knownSummary\` and \`updateCriteria\`:
    - If nothing genuinely new happened, set \`hasNewUpdate: false\`. Never fabricate or recycle old news!
    - If real delta occurred, set \`hasNewUpdate: true\` with a crisp, factual, cited Markdown briefing (matching the language of TopicSpec).
@@ -80,6 +82,16 @@ export function createTopicExtension(deps: TopicExtensionDeps) {
       maxFetches: 2,
       exhaustedInstruction:
         "Per-run tool budget reached. Do NOT call web_search or web_fetch again. Immediately call complete_topic_check now with the facts and URLs already gathered.",
+    },
+  });
+
+  const twitterTools = createTwitterTools({
+    getToolRouter: deps.getToolRouter,
+    budget: {
+      getRunKey: () => deps.getRunContext().runId,
+      maxCalls: 4,
+      exhaustedInstruction:
+        "Per-run twitter_search budget reached. Do NOT call twitter_search again. Immediately call complete_topic_check now with the facts and URLs already gathered.",
     },
   });
 
@@ -150,7 +162,7 @@ export function createTopicExtension(deps: TopicExtensionDeps) {
   return defineExtension({
     name: TOPIC_EXTENSION_NAME,
     sections: [section("watchx_topic_role", () => TOPIC_AGENT_INSTRUCTIONS)],
-    tools: [...webTools, completeTopicCheckTool],
+    tools: [...webTools, ...twitterTools, completeTopicCheckTool],
   });
 }
 

@@ -42,7 +42,9 @@ export function createMeteredToolRouter(
     {
       SEARCH_PROVIDER: env.SEARCH_PROVIDER,
       FETCH_PROVIDER: env.FETCH_PROVIDER,
+      TWITTER_PROVIDER: env.TWITTER_PROVIDER,
       TINYFISH_API_KEY: env.TINYFISH_API_KEY,
+      FXTWITTER_BASE_URL: env.FXTWITTER_BASE_URL,
     },
     { onUsage },
   );
