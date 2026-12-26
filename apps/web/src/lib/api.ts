@@ -59,7 +59,7 @@ export interface TriggerTopicRunResponse {
   summary: string;
 }
 
-async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
+export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: {

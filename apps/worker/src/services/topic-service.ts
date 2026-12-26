@@ -18,7 +18,7 @@ import {
   type TopicStatus,
   type TopicUpdate,
 } from "@watchx/shared";
-import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import {
@@ -135,7 +135,7 @@ export class D1TopicService implements TopicRepositoryPort {
     return scored.slice(0, limit);
   }
 
-  private async getTopicSnapshot(userId: string, topicId: string) {
+  async getTopicSnapshot(userId: string, topicId: string) {
     const [row] = await this.db
       .select({ topic: portfolioFields, specJson: topicSpecVersions.specJson, state: topicStates })
       .from(topics)
@@ -166,19 +166,38 @@ export class D1TopicService implements TopicRepositoryPort {
     userId: string,
     options: { topicId?: string; limit?: number } = {},
   ): Promise<TopicUpdate[]> {
-    const limit = Math.max(1, Math.min(50, options.limit ?? 20));
-    const whereClause = options.topicId
-      ? and(eq(updates.userId, userId), eq(updates.topicId, options.topicId))
-      : eq(updates.userId, userId);
+    return (await this.searchUpdates(userId, options)).updates;
+  }
 
+  async searchUpdates(userId: string, options: {
+    topicId?: string; query?: string; from?: string; until?: string; unreadOnly?: boolean;
+    cursor?: { createdAt: string; id: string }; limit?: number;
+  }) {
+    const { topicId, query, from, until, unreadOnly, cursor } = options;
+    const limit = Math.max(1, Math.min(50, options.limit ?? 20));
     const rows = await this.db
       .select()
       .from(updates)
-      .where(whereClause)
-      .orderBy(desc(updates.createdAt))
-      .limit(limit);
+      .where(and(
+        eq(updates.userId, userId),
+        topicId !== undefined ? eq(updates.topicId, topicId) : undefined,
+        from ? gte(updates.createdAt, from) : undefined,
+        until ? lt(updates.createdAt, until) : undefined,
+        unreadOnly ? eq(updates.isRead, false) : undefined,
+        query ? or(
+          sql`instr(lower(${updates.title}), lower(${query})) > 0`,
+          sql`instr(lower(${updates.summaryMd}), lower(${query})) > 0`,
+        ) : undefined,
+        cursor ? or(lt(updates.createdAt, cursor.createdAt), and(
+          eq(updates.createdAt, cursor.createdAt), lt(updates.id, cursor.id),
+        )) : undefined,
+      ))
+      .orderBy(desc(updates.createdAt), desc(updates.id))
+      .limit(limit + 1);
 
-    return rows.map((row) => ({
+    const last = rows[limit - 1];
+    const nextCursor = rows.length > limit && last ? { createdAt: last.createdAt, id: last.id } : null;
+    const results: TopicUpdate[] = rows.slice(0, limit).map((row) => ({
       id: row.id,
       topicId: row.topicId,
       runId: row.runId,
@@ -189,6 +208,25 @@ export class D1TopicService implements TopicRepositoryPort {
       isRead: row.isRead,
       createdAt: row.createdAt,
     }));
+    return { updates: results, nextCursor };
+  }
+
+  /** Explicitly delegated writes use the same atomic version/state changes as web proposals. */
+  async saveDelegatedTopic(userId: string, spec: TopicSpec, target?: { topicId: string; version: number }) {
+    const writes: BatchItem<"sqlite">[] = [];
+    let topicId: string;
+    if (target) {
+      topicId = target.topicId;
+      const current = await this.getTopicSnapshot(userId, topicId);
+      if (!current || current.topic.status === "merged" || current.topic.currentSpecVersion !== target.version) {
+        return null;
+      }
+      this.queueSpecChange(writes, userId, current.topic, spec, "Updated via MCP");
+    } else {
+      topicId = this.queueNewTopic(writes, userId, spec, "Created via MCP");
+    }
+    await this.db.batch([writes[0]!, ...writes.slice(1)]);
+    return { topicId, version: (target?.version ?? 0) + 1 };
   }
 
   async listPendingProposals(userId: string): Promise<TopicProposalRecord[]> {

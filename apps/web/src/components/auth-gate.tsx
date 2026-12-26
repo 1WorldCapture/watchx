@@ -91,7 +91,11 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
       setError((data.code && INVITE_ERRORS[data.code]) ?? data.error ?? "认证失败，请检查输入信息");
       return;
     }
-    if (inviteCode) window.history.replaceState(null, "", window.location.pathname);
+    if (inviteCode) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("invite");
+      window.history.replaceState(null, "", url);
+    }
     onAuthenticated(data.user);
   }
 

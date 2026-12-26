@@ -5,6 +5,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { authRoutes } from "./routes/auth.js";
 import { chatRoutes } from "./routes/chat.js";
 import { copilotkitRoutes } from "./routes/copilotkit.js";
+import { oauthRoutes } from "./routes/oauth.js";
 import { feedRoutes, topicRoutes } from "./routes/topics.js";
 
 export { UserWorkspace } from "./workspace/user-workspace.js";
@@ -21,6 +22,7 @@ app.get("/healthz", (c) => {
   });
 });
 
+app.route("/", oauthRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/api/admin", adminRoutes);
 app.route("/api/chat", chatRoutes);
