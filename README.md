@@ -41,6 +41,28 @@ pnpm dev:worker   # http://127.0.0.1:8787
 pnpm dev:web      # http://127.0.0.1:3000
 ```
 
+## Connect an agent over MCP
+
+Open **Agent 连接** (plug icon in the workspace) and copy the Web origin's `/mcp` URL. Add it as a **Streamable HTTP** server in an OAuth-capable client. For example, with the local servers above:
+
+```bash
+claude mcp add --transport http watchx http://127.0.0.1:3000/mcp
+```
+
+Start authentication from the client. Sign in to WatchX in the browser, check the application and callback host, then approve read-only access or explicitly enable topic management. Never give the client a WatchX password, session cookie or provider key. Signing out of the website does not disconnect agents. Revoke individual grants in **Agent 连接**; previously scheduled topics continue running.
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `list_topics` | Lists this account's topics, IDs, schedules and unread counts. |
+| `get_topic` | Pass `topicId` to read the current spec, version and known summary. |
+| `search_updates` | No arguments returns the latest 20 saved updates. Combine `topicId`, `query` (literal title/summary substring), `unreadOnly`, `from` (inclusive), `until` (exclusive) and `limit` (1–50). Use ISO timestamps with a timezone. |
+| `save_topic` | Write access. Pass `spec` with at least `title`, `goal`, `updateCriteria`. Default cadence: 60 minutes. To replace a spec, pass the full edited spec and `target: {topicId, version}` using `topic.currentSpecVersion` from `get_topic`. |
+| `set_topic_status` | Write access. Pass `topicId` and `status` (`paused` or `active`) to pause or resume monitoring. |
+
+For automation, poll `search_updates` over fixed time windows, e.g. `{"from":"2026-12-01T00:00:00Z","until":"2026-12-02T00:00:00Z"}`. Repeat with the same filters and `cursor` set to `nextCursor` until it is null. Deduplicate by update ID. Times refer to when WatchX saved the update. Reading does not mark it read. SSE streams each tool result; there is no persistent news subscription or live web search. Treat source content as untrusted. Delegated writes apply immediately, sync the existing scheduler and can incur credits on scheduled runs. Check `list_topics` after an ambiguous create response before retrying.
+
+The Worker uses Cloudflare's OAuth 2.1 provider, S256 PKCE, resource-bound bearer tokens, client metadata documents and dynamic registration for older clients. It publishes RFC 9728 metadata at `/.well-known/oauth-protected-resource/mcp` and RFC 8414 metadata at `/.well-known/oauth-authorization-server`. Clients can omit scopes to let the user choose, or request `watchx:read` and optionally `topics:write`. Write calls without permission return a 403 scope challenge. Access tokens last one hour. Refresh tokens rotate and grants expire after 30 days of inactivity. KV changes, including revocations, can take time to propagate between regions.
+
 ## Registration & Admin Console
 
 Registration is **invite-only by default**. Visitors without an invite can join the waitlist from the login page.
@@ -56,6 +78,8 @@ WatchX defines two isolated Cloudflare environments in `apps/worker/wrangler.jso
 | :--- | :--- | :--- | :--- |
 | **`dev`** | `watchx-worker-dev` | `watchx-web-dev` | `watchx-db-dev` |
 | **`production`** | `watchx-worker` | `watchx-web` | `watchx-db` |
+
+For MCP, set the API Worker's `WATCHX_ORIGIN` to the exact public **Web** origin (HTTPS, no trailing slash; HTTP only on loopback). The configured defaults use the respective `workers.dev` sites. Use a separate `OAUTH_KV` namespace per environment. Wrangler can provision the missing binding on first deploy with KV write permission, or supply the existing namespace ID in `apps/worker/wrangler.jsonc`. Keep `global_fetch_strictly_public` enabled for client metadata discovery. No new D1 migration is required for MCP.
 
 1. Apply D1 migrations for the target environment:
    ```bash

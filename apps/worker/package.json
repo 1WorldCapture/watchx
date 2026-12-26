@@ -20,10 +20,12 @@
   "dependencies": {
     "@ag-ui/core": "1.0.8",
     "@ag-ui/encoder": "1.0.8",
+    "@cloudflare/workers-oauth-provider": "1.5.0",
     "@earendil-works/chord": "1.11.0",
     "@earendil-works/pi-ai": "1.11.0",
     "@earendil-works/pi-durable": "1.11.0",
     "@earendil-works/pi-schema": "1.11.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@watchx/agent-runtime": "workspace:*",
     "@watchx/shared": "workspace:*",
     "@watchx/tools": "workspace:*",
@@ -34,6 +36,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "^22.20.8",
     "drizzle-kit": "^0.31.7",
     "typescript": "^5.9.3",

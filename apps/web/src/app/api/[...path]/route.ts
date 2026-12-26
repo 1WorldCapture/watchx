@@ -88,3 +88,6 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   return proxyToWorker(request);
 }
+export async function OPTIONS(request: NextRequest) {
+  return proxyToWorker(request);
+}

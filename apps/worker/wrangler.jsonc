@@ -3,7 +3,8 @@
   "name": "watchx-worker",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-24",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "upload_source_maps": true,
   "observability": {
     "enabled": true
@@ -32,6 +33,7 @@
   ],
   "vars": {
     "ENVIRONMENT": "local",
+    "WATCHX_ORIGIN": "http://127.0.0.1:3000",
     "LLM_BASE_URL": "https://api.fireworks.ai/inference/v1",
     "LLM_MODEL": "deepseek-v4p1-flash-1214-ultrafast",
     "SEARCH_PROVIDER": "tinyfish",
@@ -43,6 +45,7 @@
   "env": {
     "dev": {
       "name": "watchx-worker-dev",
+      "kv_namespaces": [{ "binding": "OAUTH_KV" }],
       "d1_databases": [
         {
           "binding": "DB",
@@ -61,6 +64,7 @@
       },
       "vars": {
         "ENVIRONMENT": "dev",
+        "WATCHX_ORIGIN": "https://watchx-web-dev.lyon-liang12.workers.dev",
         "LLM_BASE_URL": "https://api.fireworks.ai/inference/v1",
         "LLM_MODEL": "deepseek-v4p1-flash-1214-ultrafast",
         "SEARCH_PROVIDER": "tinyfish",
@@ -72,6 +76,7 @@
     },
     "production": {
       "name": "watchx-worker",
+      "kv_namespaces": [{ "binding": "OAUTH_KV" }],
       "d1_databases": [
         {
           "binding": "DB",
@@ -90,6 +95,7 @@
       },
       "vars": {
         "ENVIRONMENT": "production",
+        "WATCHX_ORIGIN": "https://watchx-web.lyon-liang12.workers.dev",
         "LLM_BASE_URL": "https://api.fireworks.ai/inference/v1",
         "LLM_MODEL": "deepseek-v4p1-flash-1214-ultrafast",
         "SEARCH_PROVIDER": "tinyfish",

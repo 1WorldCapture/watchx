@@ -3,6 +3,8 @@ import type { UserWorkspace } from "./workspace/user-workspace.js";
 
 export interface Env {
   DB: D1Database;
+  OAUTH_KV: KVNamespace;
+  WATCHX_ORIGIN: string;
   USER_WORKSPACE: DurableObjectNamespace<UserWorkspace>;
   ENVIRONMENT?: string;
   LLM_BASE_URL?: string;

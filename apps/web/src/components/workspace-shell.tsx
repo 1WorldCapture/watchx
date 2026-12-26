@@ -8,6 +8,7 @@ import {
   LogOut,
   MessageSquare,
   PanelRight,
+  Plug,
   Radar,
   RefreshCw,
   ShieldCheck,
@@ -255,6 +256,14 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
             </div>
 
             <div className="flex items-center gap-1">
+              <a
+                href="/connections"
+                title="Agent 连接"
+                aria-label="Agent 连接"
+                className="flex h-7 w-7 items-center justify-center rounded-tag text-fg-3 hover:bg-subtle hover:text-fg"
+              >
+                <Plug className="h-4 w-4" />
+              </a>
               {user.isAdmin && (
                 <a
                   href="/admin"
