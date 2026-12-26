@@ -1,5 +1,5 @@
 import { TopicStatusSchema } from "@watchx/shared";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -187,9 +187,19 @@ topicRoutes.post("/:topicId/run", async (c) => {
 export const feedRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 feedRoutes.use("*", requireAuth);
 
+const feedQuery = z.object({
+  filter: z.enum(["all", "unread", "high"]).default("all"),
+  createdAt: z.iso.datetime().optional(),
+  id: z.string().min(1).max(128).optional(),
+}).refine(({ createdAt, id }) => Boolean(createdAt) === Boolean(id));
+
 feedRoutes.get("/updates", async (c) => {
+  const parsed = feedQuery.safeParse(c.req.query());
+  if (!parsed.success) return c.json({ error: "无效的动态筛选条件或分页参数" }, 400);
+  const { filter, createdAt, id } = parsed.data;
   const user = c.get("user");
   const db = drizzle(c.env.DB);
+  const limit = 50;
 
   const rows = await db
     .select({
@@ -206,12 +216,19 @@ feedRoutes.get("/updates", async (c) => {
     })
     .from(updates)
     .innerJoin(topics, eq(updates.topicId, topics.id))
-    .where(eq(updates.userId, user.id))
-    .orderBy(desc(updates.createdAt))
-    .limit(50);
+    .where(and(
+      eq(updates.userId, user.id),
+      filter === "unread" ? eq(updates.isRead, false) : undefined,
+      filter === "high" ? eq(updates.importance, "high") : undefined,
+      createdAt ? sql`(${updates.createdAt}, ${updates.id}) < (${createdAt}, ${id})` : undefined,
+    ))
+    .orderBy(desc(updates.createdAt), desc(updates.id))
+    .limit(limit + 1);
 
+  const last = rows[limit - 1];
   return c.json({
-    updates: rows.map((row) => ({
+    nextCursor: rows.length > limit && last ? { createdAt: last.createdAt, id: last.id } : null,
+    updates: rows.slice(0, limit).map((row) => ({
       ...row,
       sources: JSON.parse(row.sourcesJson),
     })),

@@ -1,7 +1,9 @@
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, skipToken, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import {
   type ChatSnapshot,
+  type FeedFilter,
+  type FeedPage,
   confirmTopicProposal,
   fetchChatSnapshot,
   fetchFeedUpdates,
@@ -15,12 +17,19 @@ import {
 } from "@/lib/api";
 
 const content = ["workspace", "content"] as const;
+const feedKey = [...content, "feed"] as const;
 const chatKey = ["chat"] as const;
 
-export function useWorkspaceData(topicId: string | null) {
+export function useWorkspaceData(topicId: string | null, filter: FeedFilter) {
   const client = useQueryClient();
   const topics = useQuery({ queryKey: [...content, "topics"], queryFn: ({ signal }) => fetchTopics(signal) });
-  const feed = useQuery({ queryKey: [...content, "feed"], queryFn: ({ signal }) => fetchFeedUpdates(signal) });
+  const feed = useInfiniteQuery({
+    queryKey: [...feedKey, filter],
+    initialPageParam: null as FeedPage["nextCursor"],
+    queryFn: ({ pageParam, signal }) => fetchFeedUpdates(filter, pageParam, signal),
+    getNextPageParam: (page) => page.nextCursor,
+    gcTime: filter === "unread" ? 0 : undefined,
+  });
   const usage = useQuery({ queryKey: ["workspace", "usage"], queryFn: ({ signal }) => fetchUsageSummary(signal) });
   const chat = useQuery({ queryKey: chatKey, queryFn: ({ signal }) => fetchChatSnapshot(signal) });
   const detail = useQuery({
@@ -80,22 +89,31 @@ export function useWorkspaceData(topicId: string | null) {
 
   async function markRead(id: string) {
     await markUpdateAsRead(id);
-    await client.invalidateQueries({ queryKey: content });
+    // Keep the open brief in place even when viewing unread updates.
+    client.setQueriesData<InfiniteData<FeedPage>>({ queryKey: feedKey }, (data) => data && ({
+      ...data,
+      pages: data.pages.map((page) => ({
+        ...page, updates: page.updates.map((item) => item.id === id ? { ...item, isRead: true } : item),
+      })),
+    }));
+    await Promise.all([
+      client.invalidateQueries({ queryKey: [...content, "topics"] }),
+      client.invalidateQueries({ queryKey: [...content, "detail"] }),
+    ]);
   }
 
-  const queries = [topics, feed, usage, chat, detail];
+  const queries = [topics, usage, chat, detail];
   return {
     topics: topics.data ?? [],
     topicsReady: topics.data !== undefined,
-    updates: feed.data ?? [],
-    feedReady: feed.data !== undefined,
+    feed,
     usage: usage.data ?? null,
     pendingProposals: chat.data?.pendingProposals ?? [],
     llmConfigured: chat.data?.llmConfigured ?? true,
     topicDetail: detail.data ?? null,
     loadingTopicDetail: detail.isLoading,
-    refreshing: queries.some((query) => query.isFetching),
-    failed: queries.some((query) => query.isError),
+    refreshing: queries.some((query) => query.isFetching) || (feed.isFetching && !feed.isFetchingNextPage),
+    failed: queries.some((query) => query.isError) || (feed.isError && !feed.isFetchNextPageError),
     refresh: () => client.invalidateQueries(),
     syncProposals, onRunFinished: refreshWorkspace, confirmProposal, rejectProposal,
     runTopic, changeStatus, markRead,

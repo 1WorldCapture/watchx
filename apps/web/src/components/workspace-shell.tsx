@@ -15,15 +15,15 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
-import { formatCadence, formatRelativeTime, logoutUser } from "@/lib/api";
+import { type FeedFilter, formatCadence, formatRelativeTime, logoutUser } from "@/lib/api";
 import { SessionGate } from "./session-gate";
 import { useToast } from "./toast";
 import { TopicInspector } from "./topic-inspector";
 import { Button, CountBadge, StatusDot, TOPIC_STATUS, TopicStatusBadge } from "./ui";
-import { UpdatesFeed } from "./updates-feed";
+import { FeedMore, UpdatesFeed } from "./updates-feed";
 import { useWorkspaceData } from "./use-workspace-data";
 
-type View = { page: "chat" | "feed" } | { page: "topics"; topicId?: string };
+type View = { page: "chat" } | { page: "feed"; filter?: FeedFilter } | { page: "topics"; topicId?: string };
 
 const MasterChatPane = dynamic(() => import("./master-chat-pane").then((module) => module.MasterChatPane), {
   loading: () => <p role="status" className="text-body-sm text-fg-3">正在加载主助手…</p>,
@@ -36,14 +36,16 @@ export function WorkspaceShell() {
 function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () => void }) {
   const [view, setView] = useState<View>({ page: "chat" });
   const activeView = view.page;
+  const showingFeed = view.page === "feed";
+  const filter = showingFeed ? view.filter ?? "all" : "all";
   const selectedTopicId = view.page === "topics" ? view.topicId ?? null : null;
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const { toast, showToast } = useToast();
   const {
-    topics, topicsReady, updates, feedReady, usage, pendingProposals, llmConfigured,
+    topics, topicsReady, feed, usage, pendingProposals, llmConfigured,
     topicDetail, loadingTopicDetail, refreshing, failed, refresh, syncProposals,
     onRunFinished, confirmProposal, rejectProposal, runTopic, changeStatus, markRead,
-  } = useWorkspaceData(selectedTopicId);
+  } = useWorkspaceData(selectedTopicId, filter);
 
   async function handleLogout() {
     try {
@@ -98,6 +100,7 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
 
   const selectedTopic = topics.find((t) => t.id === selectedTopicId) ?? topicDetail?.topic ?? null;
   const totalUnread = topics.reduce((sum, topic) => sum + topic.unreadCount, 0);
+  const updates = feed.data?.pages.flatMap((page) => page.updates) ?? [];
   const displayedUpdates = selectedTopic
     ? (topicDetail?.updates ?? updates.filter((u) => u.topicId === selectedTopic.id))
     : updates;
@@ -231,8 +234,13 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
 
         {/* Center Primary Pane (Mobile full-width / Tablet right / Desktop middle) */}
         <main className="flex min-w-0 flex-1 flex-col bg-surface pb-[calc(56px+env(safe-area-inset-bottom))] md:pb-0">
-          <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-line px-4">
+          <header className={`flex h-[52px] shrink-0 items-center justify-between gap-2 px-4 ${showingFeed ? "md:border-b md:border-line" : "border-b border-line"}`}>
             <div className="flex min-w-0 items-center gap-1.5">
+              {showingFeed && (
+                <span className="mr-0.5 grid size-7 place-items-center rounded-control bg-ink text-white md:hidden">
+                  <Radar className="size-4" />
+                </span>
+              )}
               {selectedTopic && (
                 <Button
                   variant="icon"
@@ -244,7 +252,7 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
               )}
-              <h2 className="truncate text-body font-semibold text-fg">
+              <h2 className={`truncate font-semibold text-fg ${showingFeed ? "text-[18px] md:text-body" : "text-body"}`}>
                 {selectedTopic
                   ? selectedTopic.title
                   : activeView === "feed"
@@ -255,7 +263,7 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
               </h2>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className={`flex items-center gap-1 ${showingFeed ? "max-md:-mr-2 max-md:[&>*]:size-10 max-md:[&_svg]:size-[19px]" : ""}`}>
               <a
                 href="/connections"
                 title="Agent 连接"
@@ -286,12 +294,31 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
                 <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin motion-reduce:animate-none" : ""}`} />
               </Button>
 
-              <Button variant="secondary" size="sm" onClick={() => setInspectorOpen(true)} className="lg:hidden">
+              <Button variant={showingFeed ? "icon" : "secondary"} size="sm" onClick={() => setInspectorOpen(true)} className="lg:hidden" aria-label="详情" title="详情">
                 <PanelRight className="h-3.5 w-3.5" />
-                详情
+                {!showingFeed && "详情"}
               </Button>
             </div>
           </header>
+
+          {showingFeed && (
+            <div role="group" aria-label="筛选动态" className="mx-auto grid w-full max-w-[680px] shrink-0 grid-cols-3 border-b border-line">
+              {([["all", "全部"], ["unread", "未读"], ["high", "重要"]] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={filter === key}
+                  onClick={() => setView({ page: "feed", filter: key })}
+                  className="group flex h-11 cursor-pointer items-center justify-center text-[15px] text-fg-3 hover:bg-subtle aria-pressed:font-semibold aria-pressed:text-fg"
+                >
+                  <span className="relative flex h-full items-center gap-1.5 after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-full group-aria-pressed:after:bg-signal-500">
+                    {label}
+                    {key === "unread" && totalUnread > 0 && <span className="text-body-sm tabular-nums text-signal-600">{totalUnread}</span>}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {failed && (
             <div role="alert" className="bg-warning-bg px-4 py-2 text-body-sm text-warning-fg">
@@ -314,7 +341,7 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
           </div>
 
           {!showingChat && (
-            <div className="min-h-0 flex-1 overflow-y-auto bg-canvas p-3 sm:p-5">
+            <div key={selectedTopicId ?? `${activeView}-${filter}`} className={`min-h-0 flex-1 overflow-y-auto ${showingFeed ? "" : "bg-canvas p-3 sm:p-5"}`}>
               {activeView === "topics" && !selectedTopic ? (
                 <div className="mx-auto max-w-[680px] space-y-2">
                   {topicsReady && topics.length === 0 ? (
@@ -347,15 +374,20 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
                     ))
                   )}
                 </div>
-              ) : (selectedTopic || feedReady) && (
+              ) : selectedTopic || feed.data ? (
                 <UpdatesFeed
-                  key={selectedTopicId}
                   updates={displayedUpdates}
+                  filter={filter}
                   selectedTopic={selectedTopic}
                   onMarkRead={handleMarkRead}
                   onTriggerRun={runTopic}
                   onToggleStatus={handleChangeTopicStatus}
                 />
+              ) : feed.isPending && (
+                <p role="status" className="py-10 text-center text-body text-fg-3">正在加载动态…</p>
+              )}
+              {showingFeed && feed.hasNextPage && (
+                <FeedMore loading={feed.isFetching} failed={feed.isFetchNextPageError} load={feed.fetchNextPage} />
               )}
             </div>
           )}

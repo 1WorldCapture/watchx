@@ -1,19 +1,20 @@
 "use client";
 
-import type { TopicPortfolioItem, TopicStatus, UpdateImportance, UpdateSource } from "@watchx/shared";
-import { Activity, AlertTriangle, ChevronDown, Pause, Play, RefreshCw } from "lucide-react";
+import type { TopicPortfolioItem, TopicStatus, UpdateSource } from "@watchx/shared";
+import { Activity, AlertTriangle, ArrowUpRight, ChevronDown, Flame, Link2, Pause, Play, RefreshCw } from "lucide-react";
 import type { Root } from "mdast";
 import { findAndReplace } from "mdast-util-find-and-replace";
 import { toString } from "mdast-util-to-string";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
-import { type FeedUpdateItem, formatCadence, formatRelativeTime } from "@/lib/api";
-import { Badge, Button, TopicStatusBadge } from "./ui";
+import { type FeedFilter, type FeedUpdateItem, formatCadence, formatRelativeTime } from "@/lib/api";
+import { Button, TopicStatusBadge } from "./ui";
 
 interface UpdatesFeedProps {
   updates: FeedUpdateItem[];
+  filter: FeedFilter;
   selectedTopic: TopicPortfolioItem | null;
   onMarkRead: (updateId: string) => Promise<void>;
   onTriggerRun?: (topicId: string) => Promise<string>;
@@ -23,11 +24,44 @@ interface UpdatesFeedProps {
   ) => Promise<void>;
 }
 
-// Most briefs are "medium", so only "high" gets a color; coloring every brief would make the whole feed colorful.
-function ImportanceLabel({ importance }: { importance: UpdateImportance }) {
-  if (importance === "high") return <Badge tone="hot">重要进展</Badge>;
-  if (importance === "low") return <span className="shrink-0 text-fg-3">常规参考</span>;
-  return <span className="shrink-0 text-fg-2">新进展</span>;
+export function FeedMore({ loading, failed, load }: { loading: boolean; failed: boolean; load: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (loading || failed || !button.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) load();
+    }, { root: button.current.parentElement, rootMargin: "0px 0px 500px" });
+    observer.observe(button.current);
+    return () => observer.disconnect();
+  }, [loading, failed, load]);
+
+  return (
+    <button ref={button} type="button" disabled={loading} onClick={() => load()} className="w-full py-4 text-body text-signal-600 disabled:text-fg-3">
+      {loading ? "正在加载…" : failed ? "加载失败，点击重试" : "加载更多"}
+    </button>
+  );
+}
+
+// Stable, local topic portraits: no third-party requests as the timeline scrolls.
+const landscapes = [
+  ["#94d5ff", "#4289ed", "#143a91"], ["#ffcca6", "#fb8060", "#9b3657"],
+  ["#8de4d7", "#15ac9c", "#075563"], ["#323675", "#7766dc", "#14183d"],
+  ["#eed0fc", "#b284ef", "#6035ad"], ["#ffe8a4", "#8fc096", "#206655"],
+];
+
+function TopicPortrait({ id }: { id: string }) {
+  let seed = 0;
+  for (const char of id) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
+  const [sky, hills, foreground] = landscapes[seed % landscapes.length]!;
+  return (
+    <svg aria-hidden="true" viewBox="0 0 40 40" className="size-10 shrink-0 rounded-full" style={{ backgroundColor: sky }}>
+      <g transform={seed % 2 ? "translate(40 0) scale(-1 1)" : undefined}>
+        <circle cx="26" cy={11 + seed % 5} r="6" fill="white" />
+        <path d={seed % 3 ? "M0 23 12 10 28 27 40 15V40H0Z" : "M0 14Q8 11 19 22T40 15V40H0Z"} fill={hills} />
+        <path d="M0 27Q11 31 23 23T40 20V40H0Z" fill={foreground} />
+      </g>
+    </svg>
+  );
 }
 
 // Resolve citations in parsed text only, leaving code and Markdown links intact.
@@ -77,7 +111,7 @@ function remarkPreview(sources: UpdateSource[]) {
 
 function BriefSummary({ markdown, sources }: { markdown: string; sources: UpdateSource[] }) {
   return (
-    <div className="brief-markdown text-body wrap-anywhere text-fg-2">
+    <div className="brief-markdown wrap-anywhere text-[15px] leading-6 text-fg">
       <Markdown
         remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkCitations, sources]]}
         components={briefComponents}
@@ -97,13 +131,14 @@ function sourceHost(src: UpdateSource): string {
   }
 }
 
-function UpdateCard({ item, showTopic, onMarkRead }: {
+function UpdateRow({ item, showTopic, onMarkRead }: {
   item: FeedUpdateItem;
   showTopic: boolean;
   onMarkRead: UpdatesFeedProps["onMarkRead"];
 }) {
   const [expanded, setExpanded] = useState(false);
   const [marking, setMarking] = useState(false);
+  const header = useRef<HTMLButtonElement>(null);
   const preview = useMemo(() => (
     <Markdown remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkPreview, item.sources]]}>{item.summaryMd}</Markdown>
   ), [item.summaryMd, item.sources]);
@@ -119,42 +154,52 @@ function UpdateCard({ item, showTopic, onMarkRead }: {
     }
   }
 
+  const topic = showTopic && item.topicTitle;
+  const firstSource = item.sources[0];
   return (
-    <article
-      className={`rounded-card border bg-surface transition-[border-color,box-shadow] duration-200 ease-wx ${
-        item.isRead ? "border-line" : "border-signal-100 shadow-[inset_3px_0_0_var(--color-signal-500)]"
-      }`}
-    >
+    <article className="border-b border-line bg-surface">
       <button
+        ref={header}
         type="button"
         aria-expanded={expanded}
         onClick={() => void toggle()}
-        className="group block w-full cursor-pointer rounded-card px-4 py-3 text-left hover:bg-subtle/50 focus-visible:outline-2 focus-visible:outline-signal-500"
+        className="group flex w-full cursor-pointer items-start gap-3 px-4 pt-4 text-left hover:bg-subtle/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal-500"
       >
-        <span className="flex items-center gap-2 text-caption whitespace-nowrap text-fg-3">
-          {!item.isRead && <span className="h-2 w-2 shrink-0 rounded-full bg-signal-500" aria-label="未读" />}
-          {item.topicTitle && showTopic && (
-            <span className="min-w-0 truncate font-medium text-fg">{item.topicTitle}</span>
-          )}
-          <ImportanceLabel importance={item.importance} />
-          <time className="shrink-0" dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()}>
-            {formatRelativeTime(item.createdAt)}
-          </time>
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1 group-hover:text-signal-700">
-            {expanded ? "收起" : "展开"}
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} />
+        {topic && <TopicPortrait id={item.topicId} />}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5 text-body-sm whitespace-nowrap text-fg-3">
+            {topic && <><span className="truncate text-[15px] font-semibold text-fg" title={topic}>{topic}</span>·</>}
+            <time className="shrink-0" dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()}>
+              {formatRelativeTime(item.createdAt)}
+            </time>
+            {!item.isRead && <span className="size-2 shrink-0 rounded-full bg-signal-500" aria-label="未读" />}
+            {item.importance === "high" && (
+              <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-caption font-medium text-hot-fg">
+                <Flame className="size-3.5 fill-hot-dot text-hot-dot" />重要
+              </span>
+            )}
           </span>
+          <span className="mt-1 block text-title font-semibold text-balance wrap-anywhere text-fg">{item.title}</span>
+          {!expanded && <span className="mt-1 line-clamp-4 wrap-anywhere text-[15px] leading-6 text-fg-2 empty:hidden">{preview}</span>}
+          {!expanded && <span className="flex min-h-11 items-center justify-end gap-2 text-body-sm">
+            {firstSource && (
+              <span className="mr-auto inline-flex min-w-0 items-center gap-1 text-fg-3">
+                <Link2 className="size-4 shrink-0" />
+                <span className="truncate">{sourceHost(firstSource)}</span>
+                {item.sources.length > 1 && <span className="shrink-0">等 {item.sources.length} 个来源</span>}
+              </span>
+            )}
+            <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-signal-600 group-hover:text-signal-700">
+              展开全文 <ChevronDown className="size-3.5" />
+            </span>
+          </span>}
         </span>
-        <span className={`mt-1 text-title font-semibold text-balance wrap-anywhere text-fg ${expanded ? "block" : "line-clamp-2"}`}>
-          {item.title}
-        </span>
-        {!expanded && <span className="mt-1 block truncate text-body-sm text-fg-2 empty:hidden">{preview}</span>}
       </button>
       {expanded && (
-        <div className="px-4 pb-4">
+        <div className={`pt-1 pr-4 ${topic ? "pl-[68px]" : "pl-4"}`}>
           <BriefSummary markdown={item.summaryMd} sources={item.sources} />
           {item.sources.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
+            <div className="mt-3 divide-y divide-line rounded-control border border-line">
               {item.sources.map((src, idx) => (
                 <a
                   key={`${item.id}-src-${idx}`}
@@ -162,17 +207,30 @@ function UpdateCard({ item, showTopic, onMarkRead }: {
                   target="_blank"
                   rel="noopener noreferrer"
                   title={src.url}
-                  className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-tag bg-subtle pr-2.5 pl-2 text-caption text-fg-2 transition-colors hover:bg-muted hover:text-fg"
+                  className="flex min-h-11 items-center gap-2 px-3 text-body-sm text-fg-2 hover:bg-subtle hover:text-fg"
                 >
                   <span className="font-semibold text-fg-3 tabular-nums">{idx + 1}</span>
-                  <span className="truncate">
-                    {sourceHost(src)}
-                    {src.title ? ` · ${src.title}` : ""}
+                  <span className="min-w-0 flex-1 py-1.5">
+                    {src.title && <span className="block truncate font-medium text-fg">{src.title}</span>}
+                    <span className="block truncate text-caption text-fg-3">{sourceHost(src)}</span>
                   </span>
+                  <ArrowUpRight className="size-4 shrink-0 text-fg-3" />
                 </a>
               ))}
             </div>
           )}
+          <button
+            type="button"
+            aria-expanded="true"
+            onClick={() => {
+              header.current?.focus({ preventScroll: true });
+              header.current?.scrollIntoView?.({ block: "nearest" });
+              setExpanded(false);
+            }}
+            className="ml-auto flex h-11 cursor-pointer items-center gap-0.5 text-body-sm font-medium text-signal-600 hover:text-signal-700"
+          >
+            收起 <ChevronDown className="size-3.5 rotate-180" />
+          </button>
         </div>
       )}
     </article>
@@ -181,6 +239,7 @@ function UpdateCard({ item, showTopic, onMarkRead }: {
 
 export function UpdatesFeed({
   updates,
+  filter,
   selectedTopic,
   onMarkRead,
   onTriggerRun,
@@ -221,9 +280,9 @@ export function UpdatesFeed({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[680px] space-y-3">
+    <div className="mx-auto w-full max-w-[680px]">
       {selectedTopic && (
-        <div className="rounded-card border border-line bg-surface p-4">
+        <div className="mb-3 rounded-card border border-line bg-surface p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -278,21 +337,25 @@ export function UpdatesFeed({
       )}
 
       {updates.length === 0 ? (
-        <div className="rounded-card border border-dashed border-line-strong bg-surface px-6 py-8 text-center">
+        <div className="bg-surface px-6 py-10 text-center">
           <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-card bg-subtle text-fg-3">
             <Activity className="h-4 w-4" />
           </div>
-          <div className="text-title font-semibold text-fg">还没有新进展</div>
-          <p className="mx-auto mt-1 max-w-[320px] text-body-sm text-fg-2">
+          <div className="text-title font-semibold text-fg">
+            {filter === "unread" ? "没有未读动态" : filter === "high" ? "暂无重要动态" : "还没有新进展"}
+          </div>
+          {filter === "all" && <p className="mx-auto mt-1 max-w-[320px] text-body-sm text-fg-2">
             {selectedTopic
               ? "后台会按周期自动巡检，有值得汇报的变化时出现在这里。"
               : "在主助手对话里创建关注主题后，后台会持续把去重后的新进展推送到这里。"}
-          </p>
+          </p>}
         </div>
       ) : (
-        updates.map((item) => (
-          <UpdateCard key={item.id} item={item} showTopic={!selectedTopic} onMarkRead={onMarkRead} />
-        ))
+        <div className={selectedTopic ? "overflow-hidden rounded-card border border-line [&>article:last-child]:border-0" : ""}>
+          {updates.map((item) => (
+            <UpdateRow key={item.id} item={item} showTopic={!selectedTopic} onMarkRead={onMarkRead} />
+          ))}
+        </div>
       )}
     </div>
   );

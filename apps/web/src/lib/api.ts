@@ -23,6 +23,11 @@ export interface ChatSnapshot {
 }
 
 export type FeedUpdateItem = TopicUpdate & { topicTitle?: string };
+export type FeedFilter = "all" | "unread" | "high";
+export interface FeedPage {
+  updates: FeedUpdateItem[];
+  nextCursor: { createdAt: string; id: string } | null;
+}
 
 export interface AgentRunItem {
   id: string;
@@ -217,9 +222,10 @@ export async function triggerTopicRun(topicId: string): Promise<TriggerTopicRunR
   );
 }
 
-export async function fetchFeedUpdates(signal: AbortSignal): Promise<FeedUpdateItem[]> {
-  const data = await apiJson<{ updates: FeedUpdateItem[] }>("/api/updates", { signal });
-  return data.updates;
+export async function fetchFeedUpdates(filter: FeedFilter, cursor: FeedPage["nextCursor"], signal: AbortSignal) {
+  const params = new URLSearchParams(cursor ?? {});
+  if (filter !== "all") params.set("filter", filter);
+  return apiJson<FeedPage>(`/api/updates${params.size ? `?${params}` : ""}`, { signal });
 }
 
 export async function markUpdateAsRead(updateId: string): Promise<void> {

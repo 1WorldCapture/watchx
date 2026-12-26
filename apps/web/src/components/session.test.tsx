@@ -92,6 +92,27 @@ it("marks a brief read on expansion and links only citations in Markdown prose",
   expect(screen.queryByLabelText("未读")).toBeNull();
 });
 
+it("keeps an unread brief open until the reader leaves the filter", async () => {
+  const brief = { id: "older", title: "较早的动态", summaryMd: "正文", sources: [], createdAt: "2026-01-01", isRead: false };
+  mockApi({
+    "/api/updates?filter=unread": () => Response.json({ updates: brief.isRead ? [] : [brief], nextCursor: null }),
+    "/api/updates/older/read": () => {
+      brief.isRead = true;
+      return Response.json({ ok: true });
+    },
+  });
+  render(<WorkspaceShell />);
+  fireEvent.click(await screen.findByRole("button", { name: /最新动态/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^未读/ }));
+  fireEvent.click(await screen.findByText(brief.title));
+  await waitFor(() => expect(screen.queryByLabelText("未读")).toBeNull());
+  expect(screen.getByRole("button", { name: /较早的动态/, expanded: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "全部" }));
+  await screen.findByText("还没有新进展");
+  fireEvent.click(screen.getByRole("button", { name: /^未读/ }));
+  await screen.findByText("没有未读动态");
+});
+
 it("retains topics and the full unread count on refresh failure, then recovers", async () => {
   let unavailable = false;
   mockApi({ "/api/topics": () => unavailable ? new Response(null, { status: 503 }) : Response.json({ topics }) });
