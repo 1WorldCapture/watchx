@@ -1,7 +1,7 @@
 "use client";
 
 import type { TopicPortfolioItem, TopicStatus, UpdateSource } from "@watchx/shared";
-import { Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Flame, Link2, Pause, Play, RefreshCw, Sparkles } from "lucide-react";
+import { Activity, AlertTriangle, ArrowLeft, ArrowUp, ArrowUpRight, ChevronDown, Flame, Link2, Pause, Play, Quote, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
@@ -137,13 +137,24 @@ export function UpdateDetail({ item, onBack, onAsk }: {
   onAsk: (message: string) => void;
 }) {
   const [question, setQuestion] = useState("");
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [menu, setMenu] = useState<{ text: string; left: number } | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (event: Event) => {
+      if (!(event.target as Element).closest?.("[role=menu]")) setMenu(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [menu]);
   function ask(text: string) {
     if (!text.trim()) return;
     onAsk(updateQuestion(item, text));
   }
 
   return (
-    <div className="mx-auto w-full max-w-[680px]">
+    <div className="mx-auto flex min-h-full w-full max-w-[680px] flex-col">
       <div className="sticky top-0 z-10 flex h-[52px] items-center gap-2 bg-surface/95 px-2 backdrop-blur">
         <Button variant="icon" size="lg" onClick={onBack} aria-label="返回" title="返回" className="rounded-full">
           <ArrowLeft className="size-5" />
@@ -162,42 +173,92 @@ export function UpdateDetail({ item, onBack, onAsk }: {
         <div className="mt-3">
           <BriefSummary markdown={item.summaryMd} sources={item.sources} />
         </div>
-        {item.sources.length > 0 && (
-          <div className="mt-4 divide-y divide-line rounded-card border border-line">
-            {item.sources.map((src, idx) => (
-              <a
-                key={`${item.id}-src-${idx}`}
-                href={src.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={src.url}
-                className="flex min-h-11 items-center gap-2 px-3 text-body-sm text-fg-2 hover:bg-subtle hover:text-fg"
-              >
-                <span className="font-semibold text-fg-3 tabular-nums">{idx + 1}</span>
-                <span className="min-w-0 flex-1 py-1.5">
-                  {src.title && <span className="block truncate font-medium text-fg">{src.title}</span>}
-                  <span className="block truncate text-caption text-fg-3">{sourceHost(src)}</span>
-                </span>
-                <ArrowUpRight className="size-4 shrink-0 text-fg-3" />
-              </a>
-            ))}
-          </div>
-        )}
         <p className="mt-4 text-body-sm text-fg-3">
           {new Date(item.createdAt).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}
-          {item.sources.length > 0 && ` · ${item.sources.length} 个来源`}
         </p>
+        {item.sources.length > 0 && (
+          // Briefs can cite many sources; keep the list folded until the reader asks for it.
+          <div className="mt-4 rounded-card border border-line">
+            <button
+              type="button"
+              aria-expanded={sourcesOpen}
+              onClick={() => setSourcesOpen(!sourcesOpen)}
+              className="flex min-h-11 w-full cursor-pointer items-center gap-2 px-3 text-left text-body-sm font-semibold text-fg-2 hover:bg-subtle"
+            >
+              <Link2 className="size-4 shrink-0 text-fg-3" />
+              <span className="flex-1">来源 · {item.sources.length}</span>
+              <ChevronDown className={`size-4 text-fg-3 transition-transform duration-[120ms] ${sourcesOpen ? "rotate-180" : ""}`} />
+            </button>
+            {sourcesOpen && (
+              <div className="divide-y divide-line border-t border-line">
+                {item.sources.map((src, idx) => (
+                  <a
+                    key={`${item.id}-src-${idx}`}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={src.url}
+                    className="flex min-h-11 items-center gap-2 px-3 text-body-sm text-fg-2 hover:bg-subtle hover:text-fg"
+                  >
+                    <span className="font-semibold text-fg-3 tabular-nums">{idx + 1}</span>
+                    <span className="min-w-0 flex-1 py-1.5">
+                      {src.title && <span className="block truncate font-medium text-fg">{src.title}</span>}
+                      <span className="block truncate text-caption text-fg-3">{sourceHost(src)}</span>
+                    </span>
+                    <ArrowUpRight className="size-4 shrink-0 text-fg-3" />
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </article>
 
       <form
         onSubmit={(event) => { event.preventDefault(); ask(question); }}
-        className="border-y border-line px-4 py-3"
+        className="sticky bottom-0 mt-auto bg-gradient-to-t from-surface from-80% to-transparent px-3 pt-4 pb-3"
       >
-        <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-white">
-            <Sparkles className="size-[18px]" />
-          </span>
+        <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-2.5 [scrollbar-width:none]">
+          {ASK_SUGGESTIONS.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              onClick={() => ask(suggestion)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                const chip = event.currentTarget.getBoundingClientRect();
+                const form = event.currentTarget.form!.getBoundingClientRect();
+                setMenu(menu?.text === suggestion ? null : { text: suggestion, left: chip.left - form.left + 24 });
+              }}
+              title="右键或长按可以先编辑再发送"
+              className="flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-line bg-surface pr-3.5 pl-1.5 text-body font-medium text-fg hover:bg-subtle"
+            >
+              <span className="grid size-7 place-items-center rounded-full bg-ink text-white">
+                <ArrowUp className="size-4" />
+              </span>
+              {suggestion}
+            </button>
+          ))}
+        </div>
+        {menu && (
+          // Outside the scrolling chip row, which would clip it.
+          <div role="menu" style={{ left: menu.left }} className="absolute bottom-[calc(100%-12px)] z-20 w-36 overflow-hidden rounded-control bg-surface py-1 shadow-popover ring-1 ring-line">
+            <button type="button" role="menuitem" onClick={() => { setMenu(null); ask(menu.text); }} className="block h-9 w-full cursor-pointer px-3 text-left text-body text-fg hover:bg-subtle">
+              发送
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setMenu(null); setQuestion(menu.text); input.current?.focus(); }}
+              className="block h-9 w-full cursor-pointer px-3 text-left text-body text-fg hover:bg-subtle"
+            >
+              编辑后发送
+            </button>
+          </div>
+        )}
+        <div className="rounded-[20px] border border-line-strong bg-surface px-3.5 pt-2.5 pb-2 shadow-card focus-within:border-fg-3">
           <textarea
+            ref={input}
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={(event) => {
@@ -208,27 +269,26 @@ export function UpdateDetail({ item, onBack, onAsk }: {
             }}
             rows={2}
             aria-label="就这条动态问主助手"
-            placeholder="就这条动态问主助手，比如它意味着什么、接下来要盯什么…"
-            className="min-h-10 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-fg outline-none placeholder:text-fg-3"
+            placeholder="就这条动态问主助手…"
+            className="block max-h-32 w-full resize-none bg-transparent text-[15px] leading-6 text-fg outline-none placeholder:text-fg-3"
           />
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2 pl-[52px]">
-          {ASK_SUGGESTIONS.map((suggestion) => (
+          <div className="mt-1 flex items-center gap-2">
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-caption text-fg-3">
+              <Quote className="size-3.5 shrink-0" />
+              <span className="truncate">引用动态：{item.title}</span>
+            </span>
             <button
-              key={suggestion}
-              type="button"
-              onClick={() => ask(suggestion)}
-              className="h-8 cursor-pointer rounded-full border border-line-strong px-3 text-body-sm text-fg-2 hover:bg-subtle hover:text-fg"
+              type="submit"
+              aria-label="提问"
+              title="提问"
+              disabled={!question.trim()}
+              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-ink text-white hover:bg-ink-hover disabled:cursor-default disabled:bg-fg-disabled"
             >
-              {suggestion}
+              <ArrowUp className="size-[18px]" />
             </button>
-          ))}
-          <Button type="submit" variant="primary" disabled={!question.trim()} className="ml-auto rounded-full px-4">
-            提问
-          </Button>
+          </div>
         </div>
       </form>
-      <p className="px-4 py-3 text-caption text-fg-3">提问会带上这条动态，在主助手对话里继续。</p>
     </div>
   );
 }

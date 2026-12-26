@@ -1,5 +1,6 @@
 import { formatCadence, useWorkspaceData } from "@watchx/client";
 import { router } from "expo-router";
+import { ChevronRight, Plus } from "lucide-react-native";
 import { useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,10 +22,25 @@ export default function TopicsScreen() {
 
   return (
     <View className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
-      <View className="h-[52px] flex-row items-center border-b border-line px-4">
+      <View className="h-[52px] flex-row items-center border-b border-line pl-4 pr-2">
         <Text className="text-title-lg font-semibold text-fg">关注主题</Text>
-        <Text className="ml-2 text-body text-fg-3">{data.topics.length}</Text>
+        <Text className="ml-2 flex-1 text-body text-fg-3">{data.topics.length}</Text>
+        <Pressable
+          onPress={() => router.push("/chat")}
+          accessibilityLabel="新建主题"
+          className="h-9 flex-row items-center gap-1 rounded-full bg-ink px-3.5 active:bg-ink-hover"
+        >
+          <Plus size={16} color={color.white} />
+          <Text className="text-body font-semibold text-white">新主题</Text>
+        </Pressable>
       </View>
+      {data.pendingProposals.length > 0 && (
+        <Pressable onPress={() => router.push("/chat")} className="flex-row items-center gap-2 bg-warning-bg px-4 py-3 active:opacity-80">
+          <View className="size-2 rounded-full bg-warning-dot" />
+          <Text className="flex-1 text-body-sm font-medium text-warning-fg">有 {data.pendingProposals.length} 个主题变更等你确认</Text>
+          <ChevronRight size={16} color={color.warning} />
+        </Pressable>
+      )}
       <FlatList
         data={data.topics}
         keyExtractor={(topic) => topic.id}
@@ -50,7 +66,7 @@ export default function TopicsScreen() {
           </Pressable>
         )}
         ListEmptyComponent={
-          data.topicsReady ? <EmptyState title="还没有关注的主题" body="在「对话」里告诉主助手你想持续关注什么。" />
+          data.topicsReady ? <EmptyState title="还没有关注的主题" body="点右上角「新主题」，告诉主助手你想持续关注什么。" />
           : <ActivityIndicator className="py-16" color={color.fg3} />
         }
       />
