@@ -22,8 +22,9 @@ import {
   Save,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { formatRelativeTime, testLlmConfig, updateRuntimeConfig } from "@/lib/api";
-import { Badge, Button, type Tone } from "./ui";
+import { formatRelativeTime, testLlmConfig, updateRuntimeConfig } from "@watchx/client";
+import type { Tone } from "@watchx/client";
+import { Badge, Button } from "./ui";
 
 interface AdminRuntimeConfigSectionProps {
   config: RuntimeConfigResponse;

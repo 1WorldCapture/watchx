@@ -6,7 +6,7 @@ import { AlertTriangle, Check, Radar } from "lucide-react";
 import { useState } from "react";
 import { SessionGate } from "@/components/session-gate";
 import { Button } from "@/components/ui";
-import { apiJson } from "@/lib/api";
+import { apiJson } from "@watchx/client";
 
 interface Consent {
   handle: string;

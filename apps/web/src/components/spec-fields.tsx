@@ -1,6 +1,6 @@
 import type { TopicSpec } from "@watchx/shared";
 import { Fragment } from "react";
-import { formatCadence } from "@/lib/api";
+import { formatCadence } from "@watchx/client";
 import { Tag } from "./ui";
 
 export function SpecFields({ spec, preview, showCadence }: {

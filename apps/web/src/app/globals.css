@@ -1,69 +1,12 @@
 @import "tailwindcss";
+@import "@watchx/theme/theme.css";
 @import "@copilotkit/react-core/v2/styles.css";
 
-/* WatchX design tokens. Each status color has exactly one meaning:
-   signal = new information, success = topic running, warning = waiting on you / paused,
-   danger = failed or destructive, hot = important update. */
+/* Web-only tokens. Colors, type sizes, radii and shadows are shared with the app in @watchx/theme. */
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-
-  --text-caption: 12px;
-  --text-caption--line-height: 18px;
-  --text-body-sm: 13px;
-  --text-body-sm--line-height: 20px;
-  --text-body: 14px;
-  --text-body--line-height: 22px;
-  --text-title: 16px;
-  --text-title--line-height: 24px;
-  --text-title-lg: 20px;
-  --text-title-lg--line-height: 28px;
-  --text-display: 28px;
-  --text-display--line-height: 36px;
-
-  --color-canvas: #f6f7f9;
-  --color-surface: #ffffff;
-  --color-subtle: #f3f4f6;
-  --color-muted: #e9ebef;
-  --color-line: #e3e5e9;
-  --color-line-strong: #cdd1d8;
-  --color-fg: #15171a;
-  --color-fg-2: #4a4f57;
-  --color-fg-3: #6b7079;
-  --color-fg-disabled: #a3a8b0;
-  --color-ink: #15171a;
-  --color-ink-hover: #2b2f35;
-
-  --color-signal-50: #edf5ff;
-  --color-signal-100: #d7e8ff;
-  --color-signal-500: #2f80ed;
-  --color-signal-600: #1868d6;
-  --color-signal-700: #1553ad;
-
-  --color-success-bg: #e7f6ee;
-  --color-success-fg: #12754f;
-  --color-success-dot: #1fa971;
-  --color-warning-bg: #fdf3e1;
-  --color-warning-fg: #9a5b06;
-  --color-warning-dot: #e8a317;
-  --color-warning-line: #ebc57a;
-  --color-danger-bg: #fdeceb;
-  --color-danger-fg: #bf2f2a;
-  --color-danger-dot: #e5484d;
-  --color-danger-line: #f3c5c2;
-  --color-hot-bg: #fff0e6;
-  --color-hot-fg: #b9440b;
-  --color-hot-dot: #f76b15;
-
-  --radius-tag: 6px;
-  --radius-control: 8px;
-  --radius-card: 12px;
-  --radius-sheet: 16px;
-
-  --shadow-card: 0 1px 2px rgb(16 18 22 / 0.06);
-  --shadow-popover: 0 1px 3px rgb(16 18 22 / 0.06), 0 6px 20px -6px rgb(16 18 22 / 0.14);
-  --shadow-dialog: 0 24px 56px -16px rgb(16 18 22 / 0.28);
 
   --ease-wx: cubic-bezier(0.2, 0.8, 0.2, 1);
 

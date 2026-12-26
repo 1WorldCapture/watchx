@@ -3,7 +3,7 @@
 import type { RegistrationMode, UserProfile } from "@watchx/shared";
 import { AlertTriangle, CheckCircle2, Info, Loader2, Radar } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
-import { fetchRegistrationMode, joinWaitlist } from "@/lib/api";
+import { authenticate, fetchRegistrationMode, joinWaitlist } from "@watchx/client";
 import { Button } from "./ui";
 
 interface AuthGateProps {
@@ -60,8 +60,8 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
   }
 
   async function handleAuthSubmit() {
-    const endpoint = mode === "login" ? "/api/auth/login" : "/api/auth/register";
-    const payload =
+    const data = await authenticate(
+      mode === "login" ? "login" : "register",
       mode === "login"
         ? { email, password }
         : {
@@ -69,25 +69,15 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
             password,
             displayName: displayName.trim() || undefined,
             inviteCode: inviteCode.trim() || undefined,
-          };
-
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      user?: UserProfile;
-      error?: string;
-      code?: string;
-    };
+          },
+    );
     if (data.code === "invite_required") {
       setRegistrationMode("invite_only");
       setMode("waitlist");
       setNotice("WatchX 目前仅限邀请注册。留下邮箱加入 waitlist，收到邀请链接后即可注册。");
       return;
     }
-    if (!res.ok || !data.user) {
+    if (!data.ok || !data.user) {
       setError((data.code && INVITE_ERRORS[data.code]) ?? data.error ?? "认证失败，请检查输入信息");
       return;
     }

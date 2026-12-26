@@ -1,6 +1,11 @@
 packages:
   - "packages/*"
   - "apps/*"
+# React Native requires the exact React version its renderer was built with (Expo SDK 58: 19.3.0).
+# Pin it for every app so web and mobile share one React and one React Query instance.
+overrides:
+  react: 19.3.0
+  react-dom: 19.3.0
 allowBuilds:
   '@scarf/scarf': false
   core-js-pure: false

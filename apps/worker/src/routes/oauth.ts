@@ -56,7 +56,10 @@ for (const path of ["/mcp", "/.well-known/oauth-protected-resource/mcp"]) {
 }
 
 // These routes are for the signed-in browser only, never for bearer tokens.
-oauthRoutes.use("/api/oauth/*", requireAuth, async (c, next) => {
+oauthRoutes.use("/api/oauth/*", async (c, next) => {
+  if (c.req.header("Authorization")) return c.text("Forbidden", 403);
+  await next();
+}, requireAuth, async (c, next) => {
   if (c.req.method !== "GET" && c.req.header("Origin") !== c.env.WATCHX_ORIGIN) return c.text("Forbidden", 403);
   c.header("Cache-Control", "no-store");
   await next();

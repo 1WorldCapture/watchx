@@ -16,6 +16,7 @@ import type {
   UserProfile,
   WaitlistItem,
 } from "@watchx/shared";
+import { SESSION_TOKEN_HEADER } from "@watchx/shared";
 
 export interface ChatSnapshot {
   pendingProposals: TopicProposalRecord[];
@@ -64,15 +65,37 @@ export interface TriggerTopicRunResponse {
   summary: string;
 }
 
-export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+export interface ClientConfig {
+  /** Origin of the WatchX web app, such as "https://watchx.example.com". Empty for same-origin requests. */
+  baseUrl: string;
+  /** Session token for clients without cookies, sent as a Bearer token. */
+  getToken?: () => string | null | Promise<string | null>;
+}
+
+let config: ClientConfig = { baseUrl: "" };
+
+export function configureClient(next: ClientConfig) {
+  config = next;
+}
+
+export function apiUrl(path: string): string {
+  return config.baseUrl + path;
+}
+
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const token = await config.getToken?.();
+  return fetch(apiUrl(path), {
     ...init,
     headers: {
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...init?.headers,
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
     },
   });
+}
 
+export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await apiFetch(path, init);
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error ?? `请求失败 (HTTP ${res.status})`);
@@ -80,8 +103,39 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
+export interface AuthResult {
+  ok: boolean;
+  user?: UserProfile;
+  /** Returned only when the request asks for a token instead of a cookie. */
+  token?: string;
+  error?: string;
+  code?: string;
+}
+
+export interface AuthPayload {
+  email: string;
+  password: string;
+  displayName?: string;
+  inviteCode?: string;
+}
+
+/** Signs in or registers. Clients without cookies pass `withToken` and keep the returned session token. */
+export async function authenticate(
+  mode: "login" | "register",
+  payload: AuthPayload,
+  { withToken = false }: { withToken?: boolean } = {},
+): Promise<AuthResult> {
+  const res = await apiFetch(`/api/auth/${mode}`, {
+    method: "POST",
+    headers: withToken ? { [SESSION_TOKEN_HEADER]: "1" } : {},
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as Omit<AuthResult, "ok">;
+  return { ...data, ok: res.ok && Boolean(data.user) };
+}
+
 export async function fetchCurrentUser(signal: AbortSignal): Promise<UserProfile | null> {
-  const res = await fetch("/api/auth/me", { signal });
+  const res = await apiFetch("/api/auth/me", { signal });
   if (res.status === 401) return null;
   if (!res.ok) throw new Error(`无法读取登录状态 (HTTP ${res.status})`);
   const data = (await res.json()) as { user: UserProfile };
@@ -89,7 +143,7 @@ export async function fetchCurrentUser(signal: AbortSignal): Promise<UserProfile
 }
 
 export async function logoutUser(): Promise<void> {
-  const res = await fetch("/api/auth/logout", { method: "POST" });
+  const res = await apiFetch("/api/auth/logout", { method: "POST" });
   if (!res.ok && res.status !== 401) throw new Error(`退出登录失败 (HTTP ${res.status})`);
 }
 
@@ -160,10 +214,6 @@ export async function revokeInvite(inviteId: string): Promise<void> {
 export async function fetchWaitlist(): Promise<WaitlistItem[]> {
   const data = await apiJson<{ entries: WaitlistItem[] }>("/api/admin/waitlist");
   return data.entries;
-}
-
-export function inviteLink(code: string): string {
-  return `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
 }
 
 export async function fetchChatSnapshot(signal: AbortSignal): Promise<ChatSnapshot> {
@@ -237,33 +287,4 @@ export async function markUpdateAsRead(updateId: string): Promise<void> {
 export async function fetchUsageSummary(signal: AbortSignal): Promise<UsageSummary> {
   const data = await apiJson<{ usage: UsageSummary }>("/api/usage/summary", { signal });
   return data.usage;
-}
-
-/** "刚刚" / "12 分钟前" / "3 小时前" / "昨天 14:50"; dates older than 7 days show as "12月18日". */
-export function formatRelativeTime(iso: string, now: Date = new Date()): string {
-  const date = new Date(iso);
-  const diffMinutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
-  if (diffMinutes < 1) return "刚刚";
-  if (diffMinutes < 60) return `${diffMinutes} 分钟前`;
-  if (diffMinutes < 24 * 60) return `${Math.floor(diffMinutes / 60)} 小时前`;
-
-  const hhmm = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const dayDiff = Math.ceil((startOfToday - date.getTime()) / 86_400_000);
-  if (dayDiff <= 1) return `昨天 ${hhmm}`;
-  if (dayDiff < 7) return `${dayDiff} 天前`;
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
-}
-
-export function formatCadence(minutes: number): string {
-  if (minutes < 60) return `每 ${minutes} 分钟`;
-  if (minutes % 1440 === 0) {
-    const days = minutes / 1440;
-    return days === 1 ? "每天" : `每 ${days} 天`;
-  }
-  if (minutes % 60 === 0) {
-    const hours = minutes / 60;
-    return hours === 1 ? "每小时" : `每 ${hours} 小时`;
-  }
-  return `每 ${minutes} 分钟`;
 }

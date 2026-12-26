@@ -1,4 +1,5 @@
 import type { TopicStatus } from "@watchx/shared";
+import { TOPIC_STATUS, type Tone } from "@watchx/client";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "icon";
@@ -41,7 +42,6 @@ export function Button({
   );
 }
 
-export type Tone = "signal" | "success" | "warning" | "danger" | "hot" | "neutral";
 
 const BADGE_TONE: Record<Tone, { badge: string; dot: string }> = {
   signal: { badge: "bg-signal-50 text-signal-700", dot: "bg-signal-500" },
@@ -112,13 +112,6 @@ export function Tag({ kind, children }: { kind: keyof typeof TAG_KIND; children:
     </span>
   );
 }
-
-export const TOPIC_STATUS: Record<TopicStatus, { label: string; tone: Tone }> = {
-  active: { label: "运行中", tone: "success" },
-  paused: { label: "已暂停", tone: "warning" },
-  archived: { label: "已归档", tone: "neutral" },
-  merged: { label: "已合并", tone: "neutral" },
-};
 
 export function TopicStatusBadge({ status }: { status: TopicStatus }) {
   const meta = TOPIC_STATUS[status];

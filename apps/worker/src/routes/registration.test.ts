@@ -1,3 +1,4 @@
+import { SESSION_TOKEN_HEADER } from "@watchx/shared";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../env.js";
@@ -16,7 +17,7 @@ function setup() {
     COOKIE_SECURE: "false",
   } as unknown as Env;
 
-  async function call(method: string, path: string, body?: unknown, cookie?: string) {
+  async function call(method: string, path: string, body?: unknown, cookie?: string, headers?: Record<string, string>) {
     const res = await app.request(
       path,
       {
@@ -24,6 +25,7 @@ function setup() {
         headers: {
           ...(body ? { "Content-Type": "application/json" } : {}),
           ...(cookie ? { Cookie: cookie } : {}),
+          ...headers,
         },
         body: body ? JSON.stringify(body) : undefined,
       },
@@ -112,5 +114,28 @@ describe("registration gate", () => {
 
     await register("wai@example.com", invite.code);
     expect(await waitlist()).toMatchObject([{ status: "registered", inviteCode: null }]);
+  });
+});
+
+describe("app sessions", () => {
+  it("returns a Bearer token instead of a cookie when asked, and revokes it on logout", async () => {
+    const { call, register } = setup();
+    await register("boss@example.com");
+
+    const login = await call("POST", "/api/auth/login", { email: "boss@example.com", password: "password123" }, undefined, {
+      [SESSION_TOKEN_HEADER]: "1",
+    });
+    expect(login.status).toBe(200);
+    expect(login.cookie).toBeUndefined();
+    const bearer = { Authorization: `Bearer ${login.data.token}` };
+
+    expect((await call("GET", "/api/auth/me", undefined, undefined, bearer)).data.user.email).toBe("boss@example.com");
+    expect((await call("POST", "/api/auth/logout", undefined, undefined, bearer)).status).toBe(200);
+    expect((await call("GET", "/api/auth/me", undefined, undefined, bearer)).status).toBe(401);
+
+    // Browsers keep getting only the cookie.
+    const browser = await call("POST", "/api/auth/login", { email: "boss@example.com", password: "password123" });
+    expect(browser.data.token).toBeUndefined();
+    expect(browser.cookie).toMatch(/^watchx_session=/);
   });
 });

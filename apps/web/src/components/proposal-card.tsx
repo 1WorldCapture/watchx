@@ -15,7 +15,7 @@ import {
   Split,
 } from "lucide-react";
 import { useState } from "react";
-import { formatCadence } from "@/lib/api";
+import { formatCadence, PROPOSAL_ACTION_LABELS } from "@watchx/client";
 import { SpecFields } from "./spec-fields";
 import { Badge, Button } from "./ui";
 
@@ -26,20 +26,21 @@ interface ProposalCardProps {
 }
 
 // Action types share one neutral chip and differ by icon; only archive is red because it stops monitoring.
-const ACTION_META: Record<ProposalActionType, { label: string; Icon: typeof Layers }> = {
-  create: { label: "新建主题", Icon: PlusCircle },
-  expand: { label: "扩展主题", Icon: Layers },
-  merge: { label: "合并主题", Icon: GitMerge },
-  split: { label: "拆分主题", Icon: Split },
-  update_schedule: { label: "调整周期", Icon: Clock },
-  archive: { label: "归档主题", Icon: Archive },
+const ACTION_ICONS: Record<ProposalActionType, typeof Layers> = {
+  create: PlusCircle,
+  expand: Layers,
+  merge: GitMerge,
+  split: Split,
+  update_schedule: Clock,
+  archive: Archive,
 };
 
 export function ProposalCard({ proposal, onConfirm, onReject }: ProposalCardProps) {
   const [busyMode, setBusyMode] = useState<"confirm" | "confirm_run" | "reject" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const meta = ACTION_META[proposal.actionType] ?? ACTION_META.create;
+  const action = ACTION_ICONS[proposal.actionType] ? proposal.actionType : "create";
+  const meta = { label: PROPOSAL_ACTION_LABELS[action], Icon: ACTION_ICONS[action] };
   const specs = proposal.payload.proposedSpecs ?? [];
   const isArchive = proposal.actionType === "archive";
   const busy = busyMode !== null;

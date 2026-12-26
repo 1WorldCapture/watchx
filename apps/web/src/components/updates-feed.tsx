@@ -2,14 +2,14 @@
 
 import type { TopicPortfolioItem, TopicStatus, UpdateSource } from "@watchx/shared";
 import { Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Flame, Link2, Pause, Play, RefreshCw, Sparkles } from "lucide-react";
-import type { Root } from "mdast";
-import { findAndReplace } from "mdast-util-find-and-replace";
-import { toString } from "mdast-util-to-string";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
-import { type FeedFilter, type FeedUpdateItem, formatCadence, formatRelativeTime } from "@/lib/api";
+import {
+  ASK_SUGGESTIONS, type FeedFilter, type FeedUpdateItem, briefPreview, formatCadence, formatRelativeTime,
+  remarkCitations, sourceHost, topicPortrait, updateQuestion,
+} from "@watchx/client";
 import { Button, TopicStatusBadge } from "./ui";
 
 interface UpdatesFeedProps {
@@ -42,47 +42,17 @@ export function FeedMore({ loading, failed, load }: { loading: boolean; failed: 
   );
 }
 
-// Stable, local topic portraits: no third-party requests as the timeline scrolls.
-const landscapes = [
-  ["#94d5ff", "#4289ed", "#143a91"], ["#ffcca6", "#fb8060", "#9b3657"],
-  ["#8de4d7", "#15ac9c", "#075563"], ["#323675", "#7766dc", "#14183d"],
-  ["#eed0fc", "#b284ef", "#6035ad"], ["#ffe8a4", "#8fc096", "#206655"],
-];
-
 export function TopicPortrait({ id, className = "size-10" }: { id: string; className?: string }) {
-  let seed = 0;
-  for (const char of id) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
-  const [sky, hills, foreground] = landscapes[seed % landscapes.length]!;
+  const p = topicPortrait(id);
   return (
-    <svg aria-hidden="true" viewBox="0 0 40 40" className={`shrink-0 rounded-full ${className}`} style={{ backgroundColor: sky }}>
-      <g transform={seed % 2 ? "translate(40 0) scale(-1 1)" : undefined}>
-        <circle cx="26" cy={11 + seed % 5} r="6" fill="white" />
-        <path d={seed % 3 ? "M0 23 12 10 28 27 40 15V40H0Z" : "M0 14Q8 11 19 22T40 15V40H0Z"} fill={hills} />
-        <path d="M0 27Q11 31 23 23T40 20V40H0Z" fill={foreground} />
+    <svg aria-hidden="true" viewBox="0 0 40 40" className={`shrink-0 rounded-full ${className}`} style={{ backgroundColor: p.sky }}>
+      <g transform={p.mirrored ? "translate(40 0) scale(-1 1)" : undefined}>
+        <circle cx="26" cy={p.sunY} r="6" fill="white" />
+        <path d={p.hillsPath} fill={p.hills} />
+        <path d={p.foregroundPath} fill={p.foreground} />
       </g>
     </svg>
   );
-}
-
-// Resolve citations in parsed text only, leaving code and Markdown links intact.
-function remarkCitations(sources: UpdateSource[]) {
-  return (tree: Root) => {
-    findAndReplace(
-      tree,
-      [/\[(\d+)\]/g, (_, index: string) => {
-        const source = sources[Number(index) - 1];
-        if (!source) return false;
-        return {
-          type: "link",
-          url: source.url,
-          title: source.title,
-          data: { hProperties: { className: ["brief-citation"] } },
-          children: [{ type: "text", value: index }],
-        };
-      }],
-      { ignore: ["link", "linkReference"] },
-    );
-  };
 }
 
 const briefComponents: Components = {
@@ -96,28 +66,6 @@ const briefComponents: Components = {
   ),
 };
 
-// Plain-text preview of the opening prose. Briefs often open with a heading, a bold label such as
-// "**时间线**", or a sentence ending in "：" that introduces a list, so keep reading past those.
-function remarkPreview(sources: UpdateSource[]) {
-  return (tree: Root) => {
-    findAndReplace(tree, [/\s*\[(\d+)\]/g, (_, index: string) => sources[Number(index) - 1] ? "" : false],
-      { ignore: ["link", "linkReference"] });
-    const parts: string[] = [];
-    for (const node of tree.children) {
-      if (parts.join("").length > 200) break;
-      if (node.type === "paragraph") {
-        const label = node.children.every((child) => child.type === "strong" || (child.type === "text" && !child.value.trim()));
-        if (!label) parts.push(toString(node, { includeHtml: false }));
-      } else if (node.type === "list") {
-        parts.push(...node.children.map((item) => toString(item, { includeHtml: false })));
-      } else if (node.type === "blockquote") {
-        parts.push(toString(node, { includeHtml: false }));
-      }
-    }
-    tree.children = [{ type: "text", value: parts.join(" ") }];
-  };
-}
-
 function BriefSummary({ markdown, sources }: { markdown: string; sources: UpdateSource[] }) {
   return (
     <div className="brief-markdown wrap-anywhere text-[15px] leading-6 text-fg">
@@ -130,14 +78,6 @@ function BriefSummary({ markdown, sources }: { markdown: string; sources: Update
       </Markdown>
     </div>
   );
-}
-
-function sourceHost(src: UpdateSource): string {
-  try {
-    return new URL(src.url).hostname.replace(/^www\./, "");
-  } catch {
-    return src.siteName ?? src.url;
-  }
 }
 
 function UpdateMeta({ item, topic }: { item: FeedUpdateItem; topic: string | undefined }) {
@@ -162,9 +102,7 @@ function UpdateRow({ item, showTopic, onOpen }: {
   showTopic: boolean;
   onOpen: UpdatesFeedProps["onOpen"];
 }) {
-  const preview = useMemo(() => (
-    <Markdown remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkPreview, item.sources]]}>{item.summaryMd}</Markdown>
-  ), [item.summaryMd, item.sources]);
+  const preview = useMemo(() => briefPreview(item.summaryMd, item.sources), [item.summaryMd, item.sources]);
   const topic = showTopic ? item.topicTitle : undefined;
   const firstSource = item.sources[0];
   return (
@@ -192,8 +130,6 @@ function UpdateRow({ item, showTopic, onOpen }: {
   );
 }
 
-const ASK_SUGGESTIONS = ["这条动态意味着什么？", "接下来我该重点关注什么？", "调整这个主题的追踪规则"];
-
 /** One update on its own page, with a composer that continues the conversation with the master agent. */
 export function UpdateDetail({ item, onBack, onAsk }: {
   item: FeedUpdateItem;
@@ -203,7 +139,7 @@ export function UpdateDetail({ item, onBack, onAsk }: {
   const [question, setQuestion] = useState("");
   function ask(text: string) {
     if (!text.trim()) return;
-    onAsk(`关于主题「${item.topicTitle ?? "未命名主题"}」的动态「${item.title}」（主题 ID：${item.topicId}，动态 ID：${item.id}）：${text.trim()}`);
+    onAsk(updateQuestion(item, text));
   }
 
   return (

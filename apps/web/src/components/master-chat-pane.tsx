@@ -3,7 +3,6 @@
 import {
   CopilotChat,
   CopilotKitProvider,
-  type Message as AgUiMessage,
   useAgent,
   useConfigureSuggestions,
   useCopilotKit,
@@ -12,6 +11,10 @@ import {
 import type { TopicProposalRecord } from "@watchx/shared";
 import { AlertTriangle, Check, CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useMemo } from "react";
+import {
+  CHAT_DISCLAIMER, CHAT_SUGGESTIONS, MASTER_AGENT_ID, TOOL_LABELS, greeting, latestUserMessageFilter, masterThreadId,
+  parseProposalToolResult, summarizeToolParameters,
+} from "@watchx/client";
 import { ProposalCard } from "./proposal-card";
 
 interface MasterChatPaneProps {
@@ -28,86 +31,11 @@ interface MasterChatPaneProps {
   onPromptSent: () => void;
 }
 
-const TOOL_LABELS: Record<string, string> = {
-  list_topics: "查看主题列表",
-  find_similar_topics: "查重比对",
-  get_topic_detail: "读取主题详情",
-  get_recent_updates: "查看近期简报",
-  web_search: "网络调研",
-  web_fetch: "读取网页正文",
-  twitter_search: "X/Twitter 检索",
-  propose_topic_action: "生成变更提案",
-  confirm_topic_proposal: "执行主题变更",
-  pause_or_resume_topic: "调整运行状态",
-  trigger_topic_run: "触发立即巡检",
-};
-
-function greeting(now: Date = new Date()): string {
-  const hour = now.getHours();
-  if (hour < 5) return "夜深了";
-  if (hour < 12) return "早上好";
-  if (hour < 18) return "下午好";
-  return "晚上好";
-}
-
-function summarizeToolParameters(name: string, params: unknown): string | null {
-  if (!params || typeof params !== "object") return null;
-  const obj = params as Record<string, unknown>;
-  if (name === "web_search" && typeof obj.query === "string" && obj.query.trim()) {
-    return obj.query.trim();
-  }
-  if (name === "twitter_search") {
-    if (typeof obj.handle === "string" && obj.handle.trim()) {
-      const clean = obj.handle.trim().replace(/^@+/, "");
-      return `@${clean}`;
-    }
-    if (typeof obj.query === "string" && obj.query.trim()) {
-      return obj.query.trim();
-    }
-    if (typeof obj.tweetId === "string" && obj.tweetId.trim()) {
-      return obj.tweetId.trim();
-    }
-    if (obj.mode === "trends") {
-      return "热搜趋势";
-    }
-  }
-  if (name === "find_similar_topics" && typeof obj.query === "string" && obj.query.trim()) {
-    return obj.query.trim();
-  }
-  if (name === "web_fetch" && Array.isArray(obj.urls) && obj.urls.length > 0) {
-    return `${obj.urls.length} 个网页`;
-  }
-  return null;
-}
-
-function parseProposalToolResult(raw: string | undefined): {
-  proposalId?: string;
-  diffSummary?: string;
-  actionType?: string;
-} | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return {
-      proposalId: typeof parsed.proposalId === "string" ? parsed.proposalId : undefined,
-      diffSummary: typeof parsed.diffSummary === "string" ? parsed.diffSummary : undefined,
-      actionType: typeof parsed.actionType === "string" ? parsed.actionType : undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
-// PiHarness already stores the conversation in the user's Durable Object.
-function latestUserMessageFilter(messages: AgUiMessage[]): AgUiMessage[] {
-  return messages.length > 0 ? messages.slice(-1) : messages;
-}
-
 export function MasterChatPane(props: MasterChatPaneProps) {
   return (
     <CopilotKitProvider
       runtimeUrl="/api/copilotkit"
-      agentId="watchx_master"
+      agentId={MASTER_AGENT_ID}
       credentials="include"
       messageFilter={latestUserMessageFilter}
       enableInspector={false}
@@ -129,8 +57,8 @@ function MasterChat({
   prompt,
   onPromptSent,
 }: MasterChatPaneProps) {
-  const threadId = `user:${userId}`;
-  const { agent, isReady } = useAgent({ agentId: "watchx_master" });
+  const threadId = masterThreadId(userId);
+  const { agent, isReady } = useAgent({ agentId: MASTER_AGENT_ID });
   const { copilotkit } = useCopilotKit();
 
   // Send it the way CopilotChat's own input does, after any run in progress settles.
@@ -175,20 +103,7 @@ function MasterChat({
   // Starter suggestions shown natively before first message
   useConfigureSuggestions(
     {
-      suggestions: [
-        {
-          title: "追踪 NVIDIA 与 AI 芯片管制",
-          message: "帮我持续关注 NVIDIA 和美国 AI 芯片出口管制的最新进展",
-        },
-        {
-          title: "每天盯 OpenAI / Anthropic 发布",
-          message: "每天盯一下 OpenAI 和 Anthropic 最新的 API 或模型发布",
-        },
-        {
-          title: "跟踪 Cloudflare Agents 更新",
-          message: "帮我跟踪 Cloudflare Agents 和 Pi Durable 的版本更新",
-        },
-      ],
+      suggestions: CHAT_SUGGESTIONS,
       available: "before-first-message",
     },
     [],
@@ -307,7 +222,7 @@ function MasterChat({
 
       <div className="min-h-0 flex-1 overflow-hidden">
         <CopilotChat
-          agentId="watchx_master"
+          agentId={MASTER_AGENT_ID}
           threadId={threadId}
           className="h-full"
           labels={{
@@ -317,8 +232,7 @@ function MasterChat({
             chatInputToolbarSendButtonLabel: "发送",
             chatInputToolbarStopButtonLabel: "停止生成",
             chatConnectingLabel: "正在恢复主助手对话记录...",
-            chatDisclaimerText:
-              "WatchX 主助手会自动查重并做轻量调研，所有主题变更均需你确认后执行。",
+            chatDisclaimerText: CHAT_DISCLAIMER,
           }}
           welcomeScreen={({ input, suggestionView }) => (
             <div className="flex h-full flex-col justify-between gap-4 px-1 py-4">

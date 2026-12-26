@@ -1,11 +1,12 @@
 import {
   LoginRequestSchema,
   RegisterRequestSchema,
+  SESSION_TOKEN_HEADER,
   WaitlistJoinRequestSchema,
 } from "@watchx/shared";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { authSessions, users } from "../db/schema.js";
 import type { AppVariables, Env } from "../env.js";
@@ -21,16 +22,17 @@ function isSecureCookie(env: Env, url: string): boolean {
   return url.startsWith("https://");
 }
 
-async function createSessionCookie(
-  db: ReturnType<typeof drizzle>,
-  userId: string,
-): Promise<{ rawToken: string; expiresAt: Date }> {
+/**
+ * Creates a 30-day session. Browsers get it as an HttpOnly cookie; clients that send
+ * SESSION_TOKEN_HEADER get the raw token back to send as `Authorization: Bearer <token>`.
+ */
+async function startSession(c: Context<{ Bindings: Env; Variables: AppVariables }>, userId: string): Promise<{ token?: string }> {
   const rawToken = generateOpaqueToken(32);
   const tokenHash = await sha256Hex(rawToken);
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
-  await db.insert(authSessions).values({
+  await drizzle(c.env.DB).insert(authSessions).values({
     id: crypto.randomUUID(),
     userId,
     tokenHash,
@@ -38,7 +40,15 @@ async function createSessionCookie(
     createdAt: now.toISOString(),
   });
 
-  return { rawToken, expiresAt };
+  if (c.req.header(SESSION_TOKEN_HEADER)) return { token: rawToken };
+  setCookie(c, SESSION_COOKIE_NAME, rawToken, {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureCookie(c.env, c.req.url),
+    path: "/",
+    expires: expiresAt,
+  });
+  return {};
 }
 
 export const authRoutes = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -118,14 +128,7 @@ authRoutes.post("/register", async (c) => {
     );
   }
 
-  const { rawToken, expiresAt } = await createSessionCookie(db, userId);
-  setCookie(c, SESSION_COOKIE_NAME, rawToken, {
-    httpOnly: true,
-    sameSite: "Lax",
-    secure: isSecureCookie(c.env, c.req.url),
-    path: "/",
-    expires: expiresAt,
-  });
+  const session = await startSession(c, userId);
 
   return c.json(
     {
@@ -136,6 +139,7 @@ authRoutes.post("/register", async (c) => {
         createdAt: nowIso,
         isAdmin: adminAccount,
       },
+      ...session,
     },
     201,
   );
@@ -160,14 +164,7 @@ authRoutes.post("/login", async (c) => {
     return c.json({ error: "Invalid email or password" }, 401);
   }
 
-  const { rawToken, expiresAt } = await createSessionCookie(db, user.id);
-  setCookie(c, SESSION_COOKIE_NAME, rawToken, {
-    httpOnly: true,
-    sameSite: "Lax",
-    secure: isSecureCookie(c.env, c.req.url),
-    path: "/",
-    expires: expiresAt,
-  });
+  const session = await startSession(c, user.id);
 
   return c.json({
     user: {
@@ -177,6 +174,7 @@ authRoutes.post("/login", async (c) => {
       createdAt: user.createdAt,
       isAdmin: await isAdminEmailAsync(c.env, user.email),
     },
+    ...session,
   });
 });
 

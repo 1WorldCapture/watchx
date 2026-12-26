@@ -7,7 +7,7 @@ import {
   formatCadence,
   formatRelativeTime,
   type TopicDetailResponse,
-} from "@/lib/api";
+} from "@watchx/client";
 import { SpecFields } from "./spec-fields";
 import { Badge, Button } from "./ui";
 

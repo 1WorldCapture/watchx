@@ -18,13 +18,12 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { type TouchEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type FeedFilter, type FeedUpdateItem, formatCadence, formatRelativeTime, logoutUser } from "@/lib/api";
+import { type FeedFilter, type FeedUpdateItem, formatCadence, formatRelativeTime, logoutUser, TOPIC_STATUS, useWorkspaceData } from "@watchx/client";
 import { SessionGate } from "./session-gate";
 import { useToast } from "./toast";
 import { TopicInspector } from "./topic-inspector";
-import { Button, CountBadge, StatusDot, TOPIC_STATUS, TopicStatusBadge } from "./ui";
+import { Button, CountBadge, StatusDot, TopicStatusBadge } from "./ui";
 import { FeedMore, TopicPortrait, UpdateDetail, UpdatesFeed } from "./updates-feed";
-import { useWorkspaceData } from "./use-workspace-data";
 
 type View = { page: "chat" } | { page: "feed"; filter?: FeedFilter } | { page: "topics"; topicId?: string };
 

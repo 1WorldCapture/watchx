@@ -11,14 +11,14 @@ import {
   fetchRuntimeConfig,
   fetchWaitlist,
   formatRelativeTime,
-  inviteLink,
   revokeInvite,
   updateRegistrationMode,
-} from "@/lib/api";
+} from "@watchx/client";
 import { AdminRuntimeConfigSection } from "./admin-runtime-config";
 import { SessionGate } from "./session-gate";
 import { useToast } from "./toast";
-import { Badge, Button, type Tone } from "./ui";
+import type { Tone } from "@watchx/client";
+import { Badge, Button } from "./ui";
 
 const MODE_OPTIONS: { value: RegistrationMode; title: string; description: string }[] = [
   {
@@ -94,7 +94,7 @@ function AdminPanel({ user }: { user: UserProfile }) {
   }
 
   async function copyInviteLink(code: string, message = "邀请链接已复制") {
-    const link = inviteLink(code);
+    const link = `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
     try {
       await navigator.clipboard.writeText(link);
       showToast(message);

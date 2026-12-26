@@ -25,13 +25,14 @@ export async function isAdminEmailAsync(env: Env, email: string): Promise<boolea
 
 /**
  * Multi-tenant authentication middleware.
- * Resolves the signed-in user from the HttpOnly session cookie and enforces strict user scoping.
+ * Resolves the signed-in user from the HttpOnly session cookie, or from the same session token sent as
+ * `Authorization: Bearer <token>` by clients without cookies, and enforces strict user scoping.
  */
 export const requireAuth = createMiddleware<{
   Bindings: Env;
   Variables: AppVariables;
 }>(async (c, next) => {
-  const rawToken = getCookie(c, SESSION_COOKIE_NAME);
+  const rawToken = getCookie(c, SESSION_COOKIE_NAME) ?? c.req.header("Authorization")?.match(/^Bearer (\S+)$/)?.[1];
   if (!rawToken) {
     return c.json({ error: "Unauthorized" }, 401);
   }

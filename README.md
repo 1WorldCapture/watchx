@@ -7,9 +7,12 @@ See [`docs/architecture.md`](./docs/architecture.md) for the complete architectu
 ## Architecture Overview
 
 - **`apps/web`** — Next.js 15 App Router responsive Web UI (Mobile single-column bottom nav / Tablet 2-column / Desktop 3-column workspace) with same-origin `/api/*` proxy via Cloudflare Service Binding (`WATCHX_API`).
-- **`apps/worker`** — Hono API Worker, Web Crypto PBKDF2 + HttpOnly Cookie multi-tenant auth, Cloudflare D1 (Drizzle ORM), and per-user `UserWorkspace` Durable Object running `@earendil-works/pi-durable` via Cloudflare Agents SDK `PiHarness`.
+- **`apps/mobile`** — Expo (SDK 58) + Expo Router Android app: timeline, update pages, topics, and the master-agent chat through `@copilotkit/react-native`. It calls the Web app's `/api` proxy with a Bearer session token.
+- **`apps/worker`** — Hono API Worker, Web Crypto PBKDF2 + HttpOnly Cookie (or Bearer session token for the app) multi-tenant auth, Cloudflare D1 (Drizzle ORM), and per-user `UserWorkspace` Durable Object running `@earendil-works/pi-durable` via Cloudflare Agents SDK `PiHarness`.
 - **`packages/agent-runtime`** — Platform-managed OpenAI-compatible LLM provider (`@earendil-works/pi-ai`), Master Coordinator Agent extension (continuous chat, silent reconnaissance, overlap detection, confirmation proposals), Topic Agent extension (delta monitoring, dedup, upward signals), and hibernating durable scheduler (`sleepUntil` + DO Alarms).
 - **`packages/tools`** — Pluggable `SearchProvider`, `FetchProvider`, and `TwitterProvider` capability abstractions with **TinyFish** (`TinySearch` + `TinyFetch`) and **FxEmbed / FxTwitter API v2** (`FxTwitterProvider`, with resilient fallback + tweet hydration), short-TTL idempotent `ToolRouter` caching, and automatic Credits metering.
+- **`packages/client`** — Everything the Web and mobile apps share except drawing: API calls, React Query workspace hook, brief parsing and previews, chat helpers, and formatting.
+- **`packages/theme`** — Tailwind v4 design tokens (`theme.css`) imported by the Web app and, through Uniwind, the mobile app, so both use the same class names.
 - **`packages/shared`** — Shared Zod domain schemas (`TopicSpec`, `TopicState`, `TopicProposal`, `TopicUpdate`) and deterministic `calculateCredits` RateCard converter.
 
 ## Local Development
@@ -40,6 +43,15 @@ Run Worker & Web in two terminals:
 pnpm dev:worker   # http://127.0.0.1:8787
 pnpm dev:web      # http://127.0.0.1:3000
 ```
+
+### Mobile app (Android)
+
+```bash
+pnpm --filter @watchx/mobile start            # scan the QR code with Expo Go (SDK 58)
+EXPO_PUBLIC_WATCHX_URL=http://<lan-ip>:3000 pnpm --filter @watchx/mobile start   # against local Web + Worker
+```
+
+The app talks to production (`https://watchx-web.lyon-liang12.workers.dev`) unless `EXPO_PUBLIC_WATCHX_URL` says otherwise. Use `--tunnel` when the phone and the dev machine are on different networks.
 
 ## Connect an agent over MCP
 

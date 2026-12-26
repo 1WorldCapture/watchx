@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { UserProfile } from "@watchx/shared";
 import { ArrowLeft, Loader2, ShieldCheck } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { fetchCurrentUser } from "@/lib/api";
+import { fetchCurrentUser } from "@watchx/client";
 import { AuthGate } from "./auth-gate";
 import { Button } from "./ui";
 

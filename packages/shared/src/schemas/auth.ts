@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+/**
+ * Request header that asks login and register to return the session token in the body instead of
+ * setting the cookie. Clients that cannot keep cookies, such as the mobile app, then send it as
+ * `Authorization: Bearer <token>`.
+ */
+export const SESSION_TOKEN_HEADER = "X-WatchX-Session-Token";
+
 export const RegisterRequestSchema = z.object({
   email: z.email().max(254).transform((v) => v.trim().toLowerCase()),
   password: z.string().min(8, "Password must be at least 8 characters").max(128),

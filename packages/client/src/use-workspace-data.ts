@@ -14,7 +14,7 @@ import {
   rejectTopicProposal,
   triggerTopicRun,
   updateTopicStatus,
-} from "@/lib/api";
+} from "./api";
 
 const content = ["workspace", "content"] as const;
 const feedKey = [...content, "feed"] as const;
@@ -64,6 +64,7 @@ export function useWorkspaceData(topicId: string | null, filter: FeedFilter) {
   }, [client]);
 
   const refreshWorkspace = useCallback(() => client.invalidateQueries({ queryKey: ["workspace"] }), [client]);
+  const refresh = useCallback(() => client.invalidateQueries(), [client]);
   const confirmProposal = useCallback(async (id: string, runNow: boolean) => {
     const result = await confirmTopicProposal(id, { runNow });
     removeProposal(id);
@@ -87,7 +88,7 @@ export function useWorkspaceData(topicId: string | null, filter: FeedFilter) {
     await client.invalidateQueries({ queryKey: content });
   }
 
-  async function markRead(id: string) {
+  const markRead = useCallback(async (id: string) => {
     await markUpdateAsRead(id);
     // Keep the open brief in place even when viewing unread updates.
     client.setQueriesData<InfiniteData<FeedPage>>({ queryKey: feedKey }, (data) => data && ({
@@ -100,7 +101,7 @@ export function useWorkspaceData(topicId: string | null, filter: FeedFilter) {
       client.invalidateQueries({ queryKey: [...content, "topics"] }),
       client.invalidateQueries({ queryKey: [...content, "detail"] }),
     ]);
-  }
+  }, [client]);
 
   const queries = [topics, usage, chat, detail];
   return {
@@ -114,7 +115,7 @@ export function useWorkspaceData(topicId: string | null, filter: FeedFilter) {
     loadingTopicDetail: detail.isLoading,
     refreshing: queries.some((query) => query.isFetching) || (feed.isFetching && !feed.isFetchingNextPage),
     failed: queries.some((query) => query.isError) || (feed.isError && !feed.isFetchNextPageError),
-    refresh: () => client.invalidateQueries(),
+    refresh,
     syncProposals, onRunFinished: refreshWorkspace, confirmProposal, rejectProposal,
     runTopic, changeStatus, markRead,
   };

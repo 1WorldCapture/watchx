@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@watchx/shared"],
+  transpilePackages: ["@watchx/shared", "@watchx/client"],
   async headers() {
     return ["/authorize", "/connections"].map((source) => ({
       source,
