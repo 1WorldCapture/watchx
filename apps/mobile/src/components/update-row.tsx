@@ -9,7 +9,7 @@ export function UpdateMeta({ item, showTopic }: { item: FeedUpdateItem; showTopi
     <View className="flex-row items-center gap-1.5">
       {showTopic && (
         <>
-          <Text numberOfLines={1} className="shrink text-[15px] font-semibold text-fg">{item.topicTitle}</Text>
+          <Text numberOfLines={1} className="shrink text-body font-semibold text-fg">{item.topicTitle}</Text>
           <Text className="shrink-0 text-body-sm text-fg-3">·</Text>
         </>
       )}
@@ -37,13 +37,13 @@ export const UpdateRow = memo(function UpdateRow({ item, showTopic, onPress }: {
     <Pressable
       onPress={() => onPress(item)}
       accessibilityRole="button"
-      className="flex-row gap-3 border-b border-line bg-surface px-4 pb-3 pt-3.5 active:bg-subtle"
+      className="flex-row gap-3 border-b border-line bg-surface px-gutter pb-3.5 pt-4 active:bg-subtle"
     >
       {showTopic && <TopicPortrait id={item.topicId} />}
       <View className="flex-1">
         <UpdateMeta item={item} showTopic={showTopic} />
         <Text className="mt-1 text-title font-semibold text-fg">{item.title}</Text>
-        {preview ? <Text numberOfLines={4} className="mt-1 text-[15px] leading-6 text-fg-2">{preview}</Text> : null}
+        {preview ? <Text numberOfLines={4} className="mt-1 text-body text-fg-2">{preview}</Text> : null}
         {firstSource && (
           <View className="mt-2 flex-row items-center gap-1">
             <Link2 size={16} color={color.fg3} />

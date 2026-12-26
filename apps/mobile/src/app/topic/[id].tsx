@@ -53,7 +53,7 @@ export default function TopicScreen() {
           renderItem={({ item }) => <UpdateRow item={item} showTopic={false} onPress={open} />}
           contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
           ListHeaderComponent={
-            <View className="border-b border-line px-4 pb-4">
+            <View className="border-b border-line px-gutter pb-4">
               <View className="flex-row items-center gap-3">
                 <TopicPortrait id={detail.topic.id} size={56} />
                 <View className="flex-1 gap-1">

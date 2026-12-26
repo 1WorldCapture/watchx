@@ -12,7 +12,7 @@ See [`docs/architecture.md`](./docs/architecture.md) for the complete architectu
 - **`packages/agent-runtime`** — Platform-managed OpenAI-compatible LLM provider (`@earendil-works/pi-ai`), Master Coordinator Agent extension (continuous chat, silent reconnaissance, overlap detection, confirmation proposals), Topic Agent extension (delta monitoring, dedup, upward signals), and hibernating durable scheduler (`sleepUntil` + DO Alarms).
 - **`packages/tools`** — Pluggable `SearchProvider`, `FetchProvider`, and `TwitterProvider` capability abstractions with **TinyFish** (`TinySearch` + `TinyFetch`) and **FxEmbed / FxTwitter API v2** (`FxTwitterProvider`, with resilient fallback + tweet hydration), short-TTL idempotent `ToolRouter` caching, and automatic Credits metering.
 - **`packages/client`** — Everything the Web and mobile apps share except drawing: API calls, React Query workspace hook, brief parsing and previews, chat helpers, and formatting.
-- **`packages/theme`** — Tailwind v4 design tokens (`theme.css`) imported by the Web app and, through Uniwind, the mobile app, so both use the same class names.
+- **`packages/theme`** — Tailwind v4 design tokens (`theme.css`) imported by the Web app and, through Uniwind, the mobile app, so both use the same class names. `mobile.css` resizes the type scale for phones and adds the 20px page `gutter`. Components use these tokens for every font size, line height and letter spacing, never arbitrary values.
 - **`packages/shared`** — Shared Zod domain schemas (`TopicSpec`, `TopicState`, `TopicProposal`, `TopicUpdate`) and deterministic `calculateCredits` RateCard converter.
 
 ## Local Development

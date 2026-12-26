@@ -55,7 +55,7 @@ export function Composer({ value, onChange, onSend, placeholder, suggestions = [
   return (
     <View ref={root} className="bg-surface pt-2">
       {suggestions.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerClassName="gap-2 px-3 pb-2">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerClassName="gap-2 px-gutter pb-2">
           {suggestions.map(({ label, message }) => (
             <Pressable
               key={label}
@@ -75,7 +75,7 @@ export function Composer({ value, onChange, onSend, placeholder, suggestions = [
           ))}
         </ScrollView>
       )}
-      <View className="mx-3 rounded-[20px] border border-line-strong bg-surface px-3.5 pb-2 pt-2.5">
+      <View className="mx-gutter rounded-[20px] border border-line-strong bg-surface px-3.5 pb-2 pt-2.5">
         <TextInput
           ref={input}
           value={value}
@@ -84,7 +84,7 @@ export function Composer({ value, onChange, onSend, placeholder, suggestions = [
           placeholder={placeholder}
           placeholderTextColor={color.disabled}
           accessibilityLabel={placeholder}
-          className="max-h-32 min-h-11 text-[15px] leading-6 text-fg"
+          className="max-h-32 min-h-11 text-body text-fg"
         />
         <View className="mt-1 flex-row items-center gap-2">
           {context ? (

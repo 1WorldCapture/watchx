@@ -11,7 +11,7 @@ export default function SettingsScreen() {
   const { signOut } = useSession();
   const { usage } = useWorkspaceData(null, "all");
   const insets = useSafeAreaInsets();
-  const row = "min-h-14 flex-row items-center gap-3 px-4 active:bg-subtle";
+  const row = "min-h-14 flex-row items-center gap-3 px-gutter active:bg-subtle";
 
   function confirmSignOut() {
     Alert.alert("退出登录？", "退出后需要重新输入邮箱和密码。", [
@@ -22,11 +22,11 @@ export default function SettingsScreen() {
 
   return (
     <View className="flex-1 bg-canvas" style={{ paddingTop: insets.top }}>
-      <View className="h-[52px] flex-row items-center border-b border-line bg-surface px-4">
+      <View className="h-[52px] flex-row items-center border-b border-line bg-surface px-gutter">
         <Text className="text-title-lg font-semibold text-fg">设置</Text>
       </View>
       <ScrollView contentContainerClassName="gap-3 py-3">
-        <View className="flex-row items-center gap-3 bg-surface px-4 py-4">
+        <View className="flex-row items-center gap-3 bg-surface px-gutter py-4">
           <View className="size-12 items-center justify-center rounded-full bg-signal-600">
             <Text className="text-title font-semibold text-white">{user.displayName.trim().slice(0, 1).toUpperCase() || "?"}</Text>
           </View>
@@ -36,7 +36,7 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        <View className="bg-surface px-4 py-3">
+        <View className="bg-surface px-gutter py-4">
           <Text className="text-body-sm font-semibold text-fg">用量（估算）</Text>
           <View className="mt-2 flex-row gap-2">
             {[

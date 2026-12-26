@@ -22,7 +22,7 @@ export default function TopicsScreen() {
 
   return (
     <View className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
-      <View className="h-[52px] flex-row items-center border-b border-line pl-4 pr-2">
+      <View className="h-[52px] flex-row items-center border-b border-line px-gutter">
         <Text className="text-title-lg font-semibold text-fg">关注主题</Text>
         <Text className="ml-2 flex-1 text-body text-fg-3">{data.topics.length}</Text>
         <Pressable
@@ -35,7 +35,7 @@ export default function TopicsScreen() {
         </Pressable>
       </View>
       {data.pendingProposals.length > 0 && (
-        <Pressable onPress={() => router.push("/chat")} className="flex-row items-center gap-2 bg-warning-bg px-4 py-3 active:opacity-80">
+        <Pressable onPress={() => router.push("/chat")} className="flex-row items-center gap-2 bg-warning-bg px-gutter py-3 active:opacity-80">
           <View className="size-2 rounded-full bg-warning-dot" />
           <Text className="flex-1 text-body-sm font-medium text-warning-fg">有 {data.pendingProposals.length} 个主题变更等你确认</Text>
           <ChevronRight size={16} color={color.warning} />
@@ -48,7 +48,7 @@ export default function TopicsScreen() {
         renderItem={({ item: topic }) => (
           <Pressable
             onPress={() => router.push({ pathname: "/topic/[id]", params: { id: topic.id } })}
-            className="flex-row items-center gap-3 border-b border-line px-4 py-3 active:bg-subtle"
+            className="flex-row items-center gap-3 border-b border-line px-gutter py-3.5 active:bg-subtle"
           >
             <TopicPortrait id={topic.id} size={44} />
             <View className="flex-1">

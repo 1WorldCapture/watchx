@@ -237,7 +237,7 @@ function MasterChat({
           welcomeScreen={({ input, suggestionView }) => (
             <div className="flex h-full flex-col justify-between gap-4 px-1 py-4">
               <div className="my-auto space-y-3 text-center">
-                <h3 className="text-display font-semibold tracking-[-0.01em] text-fg">
+                <h3 className="text-display font-semibold tracking-display text-fg">
                   {greeting()}，{displayName}
                 </h3>
                 <p className="mx-auto max-w-md text-body-sm text-fg-2">

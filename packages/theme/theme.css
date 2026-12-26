@@ -2,18 +2,25 @@
    signal = new information, success = topic running, warning = waiting on you / paused,
    danger = failed or destructive, hot = important update. */
 @theme {
+  /* Type is always a token: no arbitrary sizes, line heights or letter spacing in components. */
+  --text-micro: 11px;
+  --text-micro--line-height: 14px;
   --text-caption: 12px;
   --text-caption--line-height: 18px;
   --text-body-sm: 13px;
   --text-body-sm--line-height: 20px;
   --text-body: 14px;
   --text-body--line-height: 22px;
+  /* Long-form prose and its previews: briefs, feed summaries, the ask box. */
+  --text-reading: 15px;
+  --text-reading--line-height: 24px;
   --text-title: 16px;
   --text-title--line-height: 24px;
   --text-title-lg: 20px;
   --text-title-lg--line-height: 28px;
   --text-display: 28px;
   --text-display--line-height: 36px;
+  --tracking-display: -0.01em;
 
   --color-canvas: #f6f7f9;
   --color-surface: #ffffff;

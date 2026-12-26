@@ -55,7 +55,7 @@ export default function UpdateScreen() {
       ) : (
         <>
           <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: 24 }}>
-            <View className="px-4 pt-1">
+            <View className="px-gutter pt-1">
               <View className="flex-row items-center gap-3">
                 <TopicPortrait id={item.topicId} />
                 <View className="flex-1">
@@ -70,7 +70,7 @@ export default function UpdateScreen() {
 
             {item.sources.length > 0 && (
               // Briefs can cite many sources; keep the list folded until the reader asks for it.
-              <View className="mx-4 mt-5 overflow-hidden rounded-card border border-line">
+              <View className="mx-gutter mt-6 overflow-hidden rounded-card border border-line">
                 <Pressable
                   onPress={() => setSourcesOpen(!sourcesOpen)}
                   accessibilityRole="button"

@@ -75,7 +75,7 @@ export default function FeedScreen() {
       </View>
 
       {data.failed && (
-        <View className="flex-row items-center justify-between gap-3 bg-danger-bg px-4 py-2.5">
+        <View className="flex-row items-center justify-between gap-3 bg-danger-bg px-gutter py-2.5">
           <Text className="flex-1 text-body-sm text-danger-fg">刷新失败，请检查网络。</Text>
           <Pressable onPress={() => void data.refresh()} hitSlop={8}>
             <Text className="text-body-sm font-semibold text-danger-fg">重试</Text>

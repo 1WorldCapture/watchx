@@ -1,0 +1,22 @@
+/* Phone layout and type, imported by the mobile app after theme.css. Class names stay the same as on the
+   web; only the values change for a hand-held screen read at arm's length. Reading apps such as NYT,
+   Bloomberg and SCMP keep text 20pt from the screen edge and give body copy more leading than a desktop
+   UI; these values follow them, with the extra leading Chinese text needs. */
+@theme {
+  /* Left and right margin of every screen. Rows, banners, cards and the composer align to it. */
+  --spacing-gutter: 20px;
+
+  /* UI text: list labels, buttons, previews, chat bubbles. */
+  --text-body: 15px;
+  --text-body--line-height: 24px;
+  /* Long-form prose: briefs and the assistant's replies. */
+  --text-reading: 16px;
+  --text-reading--line-height: 28px;
+  --text-title: 17px;
+  --text-title--line-height: 26px;
+  --text-title-lg: 22px;
+  --text-title-lg--line-height: 30px;
+
+  /* React Native takes one font family name, not a CSS stack. */
+  --font-mono: monospace;
+}

@@ -5,8 +5,6 @@ import type { BlockContent, DefinitionContent, ListItem, PhrasingContent, Root, 
 import { Fragment, type ReactNode, useMemo } from "react";
 import { ScrollView, Text, View } from "react-native";
 
-const MONO = { fontFamily: "monospace" };
-
 function open(url: string) {
   void WebBrowser.openBrowserAsync(url);
 }
@@ -26,13 +24,13 @@ function phrase(node: PhrasingContent): ReactNode {
     case "delete":
       return <Text className="line-through">{inline(node.children)}</Text>;
     case "inlineCode":
-      return <Text className="bg-muted text-body-sm" style={MONO}>{` ${node.value} `}</Text>;
+      return <Text className="bg-muted font-mono text-body-sm">{` ${node.value} `}</Text>;
     case "break":
       return "\n";
     case "link":
       if ((node.data as { citation?: boolean } | undefined)?.citation) {
         return (
-          <Text onPress={() => open(node.url)} className="bg-muted text-[11px] font-semibold text-fg-2" accessibilityRole="link">
+          <Text onPress={() => open(node.url)} className="bg-muted text-micro font-semibold text-fg-2" accessibilityRole="link">
             {` ${node.children.map((child) => (child.type === "text" ? child.value : "")).join("")} `}
           </Text>
         );
@@ -52,10 +50,10 @@ function phrase(node: PhrasingContent): ReactNode {
 
 function ListBlock({ ordered, start, items }: { ordered: boolean; start: number; items: ListItem[] }) {
   return (
-    <View className="gap-1">
+    <View className="gap-1.5">
       {items.map((item, index) => (
         <View key={index} className="flex-row">
-          <Text className="w-5 text-[15px] leading-6 text-fg-3">
+          <Text className="w-5 text-reading text-fg-3">
             {item.checked != null ? (item.checked ? "☑" : "☐") : ordered ? `${start + index}.` : "•"}
           </Text>
           <View className="flex-1 gap-2">{blocks(item.children)}</View>
@@ -86,9 +84,9 @@ function TableBlock({ table }: { table: Table }) {
 function block(node: RootContent | BlockContent | DefinitionContent, first: boolean): ReactNode {
   switch (node.type) {
     case "paragraph":
-      return <Text className="text-[15px] leading-6 text-fg">{inline(node.children)}</Text>;
+      return <Text className="text-reading text-fg">{inline(node.children)}</Text>;
     case "heading":
-      return <Text className={`text-[15px] font-semibold leading-6 text-fg ${first ? "" : "mt-2"}`}>{inline(node.children)}</Text>;
+      return <Text className={`text-reading font-semibold text-fg ${first ? "" : "mt-2"}`}>{inline(node.children)}</Text>;
     case "list":
       return <ListBlock ordered={Boolean(node.ordered)} start={node.start ?? 1} items={node.children} />;
     case "blockquote":
@@ -96,7 +94,7 @@ function block(node: RootContent | BlockContent | DefinitionContent, first: bool
     case "code":
       return (
         <ScrollView horizontal className="rounded-control bg-subtle" contentContainerClassName="p-3">
-          <Text className="text-body-sm text-fg" style={MONO}>{node.value}</Text>
+          <Text className="font-mono text-body-sm text-fg">{node.value}</Text>
         </ScrollView>
       );
     case "thematicBreak":
@@ -115,7 +113,7 @@ function blocks(nodes: (RootContent | BlockContent | DefinitionContent)[]): Reac
 /** Renders a brief from the same Markdown tree the web renders, as native text and views. */
 export function BriefMarkdown({ markdown, sources }: { markdown: string; sources: UpdateSource[] }) {
   const tree: Root = useMemo(() => parseBrief(markdown, sources), [markdown, sources]);
-  return <View className="gap-2">{blocks(tree.children)}</View>;
+  return <View className="gap-3">{blocks(tree.children)}</View>;
 }
 
 /** Assistant replies: same renderer, no sources to cite. */

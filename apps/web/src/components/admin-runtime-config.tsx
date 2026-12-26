@@ -76,7 +76,7 @@ function FieldHeader({
         <label htmlFor={`cfg-${envKey}`} className="text-body-sm font-medium text-fg">
           {label}
         </label>
-        <code className="rounded-[4px] bg-subtle px-1.5 py-0.5 font-mono text-[11px] text-fg-3">
+        <code className="rounded-[4px] bg-subtle px-1.5 py-0.5 font-mono text-micro text-fg-3">
           {envKey}
         </code>
         <Badge tone={source.tone}>{source.label}</Badge>

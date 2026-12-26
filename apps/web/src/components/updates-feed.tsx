@@ -68,7 +68,7 @@ const briefComponents: Components = {
 
 function BriefSummary({ markdown, sources }: { markdown: string; sources: UpdateSource[] }) {
   return (
-    <div className="brief-markdown wrap-anywhere text-[15px] leading-6 text-fg">
+    <div className="brief-markdown wrap-anywhere text-reading text-fg">
       <Markdown
         remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkCitations, sources]]}
         components={briefComponents}
@@ -83,7 +83,7 @@ function BriefSummary({ markdown, sources }: { markdown: string; sources: Update
 function UpdateMeta({ item, topic }: { item: FeedUpdateItem; topic: string | undefined }) {
   return (
     <span className="flex items-center gap-1.5 text-body-sm whitespace-nowrap text-fg-3">
-      {topic && <><span className="truncate text-[15px] font-semibold text-fg" title={topic}>{topic}</span>·</>}
+      {topic && <><span className="truncate text-reading font-semibold text-fg" title={topic}>{topic}</span>·</>}
       <time className="shrink-0" dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()}>
         {formatRelativeTime(item.createdAt)}
       </time>
@@ -116,7 +116,7 @@ function UpdateRow({ item, showTopic, onOpen }: {
         <span className="min-w-0 flex-1">
           <UpdateMeta item={item} topic={topic} />
           <span className="mt-1 block text-title font-semibold wrap-anywhere text-fg">{item.title}</span>
-          <span className="mt-1 line-clamp-4 wrap-anywhere text-[15px] leading-6 text-fg-2 empty:hidden">{preview}</span>
+          <span className="mt-1 line-clamp-4 wrap-anywhere text-reading text-fg-2 empty:hidden">{preview}</span>
           {firstSource && (
             <span className="mt-2 flex min-w-0 items-center gap-1 text-body-sm text-fg-3">
               <Link2 className="size-4 shrink-0" />
@@ -270,7 +270,7 @@ export function UpdateDetail({ item, onBack, onAsk }: {
             rows={2}
             aria-label="就这条动态问主助手"
             placeholder="就这条动态问主助手…"
-            className="block max-h-32 w-full resize-none bg-transparent text-[15px] leading-6 text-fg outline-none placeholder:text-fg-3"
+            className="block max-h-32 w-full resize-none bg-transparent text-reading text-fg outline-none placeholder:text-fg-3"
           />
           <div className="mt-1 flex items-center gap-2">
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-caption text-fg-3">

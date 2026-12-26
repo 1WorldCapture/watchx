@@ -137,7 +137,7 @@ export default function ChatScreen() {
     if (message.role === "user") {
       return (
         <View className="my-2 max-w-[85%] self-end rounded-sheet bg-subtle px-4 py-2.5">
-          <Text className="text-[15px] leading-6 text-fg">{text}</Text>
+          <Text className="text-body text-fg">{text}</Text>
         </View>
       );
     }
@@ -152,7 +152,7 @@ export default function ChatScreen() {
 
   const empty = connected && visible.length === 0;
   return (
-    <KeyboardAvoidingView behavior="padding" className="flex-1 bg-surface" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
+    <KeyboardAvoidingView behavior="padding" className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
       <View className="h-[52px] flex-row items-center gap-4 border-b border-line px-2">
         <Pressable onPress={() => router.back()} accessibilityLabel="返回" hitSlop={8} className="size-11 items-center justify-center rounded-full active:bg-subtle">
           <ArrowLeft size={22} color={color.fg} />
@@ -160,7 +160,7 @@ export default function ChatScreen() {
         <Text className="text-title font-semibold text-fg">主助手</Text>
       </View>
       {!data.llmConfigured && (
-        <Text className="bg-warning-bg px-4 py-2.5 text-body-sm text-warning-fg">平台模型密钥未配置，主助手暂时无法回复。请管理员在网页版管理后台配置。</Text>
+        <Text className="bg-warning-bg px-gutter py-2.5 text-body-sm text-warning-fg">平台模型密钥未配置，主助手暂时无法回复。请管理员在网页版管理后台配置。</Text>
       )}
       {!connected ? (
         <View className="flex-1 items-center justify-center gap-2">
@@ -180,7 +180,7 @@ export default function ChatScreen() {
           data={visible}
           keyExtractor={(message) => message.id}
           renderItem={({ item }) => renderMessage(item)}
-          contentContainerClassName="px-4 py-2"
+          contentContainerClassName="px-gutter py-2"
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={thinking ? (
             <View className="my-2 flex-row items-center gap-2">
@@ -195,8 +195,9 @@ export default function ChatScreen() {
           ) : undefined}
         />
       )}
-      {runError && <Text className="bg-danger-bg px-4 py-2 text-body-sm text-danger-fg">{runError}</Text>}
-      <View className="pb-2">
+      {runError && <Text className="bg-danger-bg px-gutter py-2 text-body-sm text-danger-fg">{runError}</Text>}
+      {/* KeyboardAvoidingView owns its own bottom padding, so the safe area goes here, as on the update page. */}
+      <View style={{ paddingBottom: insets.bottom + 8 }}>
         <Composer
           value={input}
           onChange={setInput}
@@ -207,7 +208,7 @@ export default function ChatScreen() {
           onStop={() => copilotkit.stopAgent({ agent: coreAgent })}
           disabled={!connected}
         />
-        <Text className="mt-1.5 px-4 text-center text-caption text-fg-3">{CHAT_DISCLAIMER}</Text>
+        <Text className="mt-1.5 px-gutter text-center text-caption text-fg-3">{CHAT_DISCLAIMER}</Text>
       </View>
     </KeyboardAvoidingView>
   );

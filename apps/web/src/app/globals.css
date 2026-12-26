@@ -37,7 +37,7 @@ body {
 .brief-markdown {
   & > * + *, & blockquote > * + *, & li > p + p { @apply mt-2; }
   & :is(h1, h2, h3, h4, h5, h6) { @apply font-semibold text-fg; }
-  & :is(h1, h2) { @apply text-[15px] leading-6; }
+  & :is(h1, h2) { @apply text-reading; }
   & > :is(h1, h2, h3):not(:first-child) { @apply mt-4; }
   & strong { @apply font-semibold text-fg; }
   & ul { @apply list-disc; }
@@ -50,7 +50,7 @@ body {
   & hr { @apply border-line; }
   & a { @apply text-signal-700 underline underline-offset-2; }
   & a.brief-citation {
-    @apply mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-muted px-1 align-[2px] text-[11px] leading-none font-semibold text-fg-2 no-underline hover:bg-line-strong;
+    @apply mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-muted px-1 align-[2px] text-micro font-semibold text-fg-2 no-underline hover:bg-line-strong;
   }
   & code { @apply font-mono text-body-sm; }
   & :not(pre) > code { @apply rounded bg-muted px-1 py-0.5; }

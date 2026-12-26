@@ -42,7 +42,7 @@ export default function LoginScreen() {
             autoComplete="email"
             keyboardType="email-address"
             textContentType="emailAddress"
-            className="h-12 rounded-control border border-line-strong px-4 text-[16px] text-fg"
+            className="h-12 rounded-control border border-line-strong px-4 text-body text-fg"
           />
           <TextInput
             value={password}
@@ -54,7 +54,7 @@ export default function LoginScreen() {
             textContentType="password"
             returnKeyType="go"
             onSubmitEditing={submit}
-            className="h-12 rounded-control border border-line-strong px-4 text-[16px] text-fg"
+            className="h-12 rounded-control border border-line-strong px-4 text-body text-fg"
           />
           {error && <Text className="text-body-sm text-danger-fg">{error}</Text>}
           <Pressable

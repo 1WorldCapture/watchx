@@ -332,7 +332,7 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
             aria-label={collapsed ? label : undefined}
             title={collapsed ? label : undefined}
             onClick={onClick}
-            className={`relative flex h-12 cursor-pointer items-center gap-4 rounded-full text-[17px] transition-colors duration-[120ms] hover:bg-subtle ${
+            className={`relative flex h-12 cursor-pointer items-center gap-4 rounded-full text-title transition-colors duration-[120ms] hover:bg-subtle ${
               collapsed ? "w-12 justify-center" : "w-full px-3"
             } ${current ? "font-semibold text-fg" : "text-fg-2 hover:text-fg"}`}
           >
@@ -476,7 +476,7 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
                     type="button"
                     aria-pressed={filter === key}
                     onClick={() => showFeed(key)}
-                    className="group flex h-[53px] cursor-pointer items-center justify-center text-[15px] text-fg-3 transition-colors duration-[120ms] hover:bg-subtle aria-pressed:font-semibold aria-pressed:text-fg"
+                    className="group flex h-[53px] cursor-pointer items-center justify-center text-title text-fg-3 transition-colors duration-[120ms] hover:bg-subtle aria-pressed:font-semibold aria-pressed:text-fg"
                   >
                     <span className="relative flex h-full items-center gap-1.5 after:absolute after:inset-x-0 after:bottom-0 after:h-1 after:rounded-full group-aria-pressed:after:bg-signal-500">
                       {label}
@@ -634,7 +634,7 @@ function Workspace({ user, onLoggedOut }: { user: UserProfile; onLoggedOut: () =
                 type="button"
                 aria-current={current ? "page" : undefined}
                 onClick={() => (key === "feed" ? showFeed() : go({ page: key }))}
-                className={`relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-[14px] font-medium ${
+                className={`relative flex h-14 flex-col items-center justify-center gap-0.5 text-micro font-medium ${
                   current ? "text-fg" : "text-fg-3"
                 }`}
               >
