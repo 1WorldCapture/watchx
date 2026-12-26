@@ -1,10 +1,11 @@
 "use client";
 
 import type { TopicPortfolioItem, TopicStatus, UpdateImportance, UpdateSource } from "@watchx/shared";
-import { Activity, AlertTriangle, CheckCheck, Pause, Play, RefreshCw } from "lucide-react";
+import { Activity, AlertTriangle, ChevronDown, Pause, Play, RefreshCw } from "lucide-react";
 import type { Root } from "mdast";
 import { findAndReplace } from "mdast-util-find-and-replace";
-import { useState } from "react";
+import { toString } from "mdast-util-to-string";
+import { useMemo, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkGfm from "remark-gfm";
@@ -61,9 +62,22 @@ const briefComponents: Components = {
   ),
 };
 
+// Keep the preview plain text so the disclosure button never contains links.
+function remarkPreview(sources: UpdateSource[]) {
+  return (tree: Root) => {
+    const lead = tree.children.find((node) => node.type === "paragraph" || node.type === "list");
+    const first = lead?.type === "list" ? lead.children[0] : lead;
+    if (first) {
+      findAndReplace(first, [/\s*\[(\d+)\]/g, (_, index: string) => sources[Number(index) - 1] ? "" : false],
+        { ignore: ["link", "linkReference"] });
+    }
+    tree.children = [{ type: "text", value: toString(first, { includeHtml: false }) }];
+  };
+}
+
 function BriefSummary({ markdown, sources }: { markdown: string; sources: UpdateSource[] }) {
   return (
-    <div className="brief-markdown mt-2 text-body wrap-anywhere text-fg-2">
+    <div className="brief-markdown text-body wrap-anywhere text-fg-2">
       <Markdown
         remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkCitations, sources]]}
         components={briefComponents}
@@ -81,6 +95,88 @@ function sourceHost(src: UpdateSource): string {
   } catch {
     return src.siteName ?? src.url;
   }
+}
+
+function UpdateCard({ item, showTopic, onMarkRead }: {
+  item: FeedUpdateItem;
+  showTopic: boolean;
+  onMarkRead: UpdatesFeedProps["onMarkRead"];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [marking, setMarking] = useState(false);
+  const preview = useMemo(() => (
+    <Markdown remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkPreview, item.sources]]}>{item.summaryMd}</Markdown>
+  ), [item.summaryMd, item.sources]);
+
+  async function toggle() {
+    setExpanded(!expanded);
+    if (expanded || item.isRead || marking) return;
+    setMarking(true);
+    try {
+      await onMarkRead(item.id);
+    } finally {
+      setMarking(false);
+    }
+  }
+
+  return (
+    <article
+      className={`rounded-card border bg-surface transition-[border-color,box-shadow] duration-200 ease-wx ${
+        item.isRead ? "border-line" : "border-signal-100 shadow-[inset_3px_0_0_var(--color-signal-500)]"
+      }`}
+    >
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => void toggle()}
+        className="group block w-full cursor-pointer rounded-card px-4 py-3 text-left hover:bg-subtle/50 focus-visible:outline-2 focus-visible:outline-signal-500"
+      >
+        <span className="flex items-center gap-2 text-caption whitespace-nowrap text-fg-3">
+          {!item.isRead && <span className="h-2 w-2 shrink-0 rounded-full bg-signal-500" aria-label="未读" />}
+          {item.topicTitle && showTopic && (
+            <span className="min-w-0 truncate font-medium text-fg">{item.topicTitle}</span>
+          )}
+          <ImportanceLabel importance={item.importance} />
+          <time className="shrink-0" dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()}>
+            {formatRelativeTime(item.createdAt)}
+          </time>
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1 group-hover:text-signal-700">
+            {expanded ? "收起" : "展开"}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`} />
+          </span>
+        </span>
+        <span className={`mt-1 text-title font-semibold text-balance wrap-anywhere text-fg ${expanded ? "block" : "line-clamp-2"}`}>
+          {item.title}
+        </span>
+        {!expanded && <span className="mt-1 block truncate text-body-sm text-fg-2 empty:hidden">{preview}</span>}
+      </button>
+      {expanded && (
+        <div className="px-4 pb-4">
+          <BriefSummary markdown={item.summaryMd} sources={item.sources} />
+          {item.sources.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
+              {item.sources.map((src, idx) => (
+                <a
+                  key={`${item.id}-src-${idx}`}
+                  href={src.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={src.url}
+                  className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-tag bg-subtle pr-2.5 pl-2 text-caption text-fg-2 transition-colors hover:bg-muted hover:text-fg"
+                >
+                  <span className="font-semibold text-fg-3 tabular-nums">{idx + 1}</span>
+                  <span className="truncate">
+                    {sourceHost(src)}
+                    {src.title ? ` · ${src.title}` : ""}
+                  </span>
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </article>
+  );
 }
 
 export function UpdatesFeed({
@@ -195,59 +291,7 @@ export function UpdatesFeed({
         </div>
       ) : (
         updates.map((item) => (
-          <article
-            key={item.id}
-            className={`rounded-card border bg-surface p-4 transition-[border-color,box-shadow] duration-200 ease-wx ${
-              item.isRead ? "border-line" : "border-signal-100 shadow-[inset_3px_0_0_var(--color-signal-500)]"
-            }`}
-          >
-            <div className="flex items-center gap-2 text-caption whitespace-nowrap text-fg-3">
-              {!item.isRead && <span className="h-2 w-2 shrink-0 rounded-full bg-signal-500" aria-label="未读" />}
-              {item.topicTitle && !selectedTopic && (
-                <span className="min-w-0 truncate font-medium text-fg">{item.topicTitle}</span>
-              )}
-              <ImportanceLabel importance={item.importance} />
-              <time className="shrink-0" dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()}>
-                {formatRelativeTime(item.createdAt)}
-              </time>
-              {!item.isRead && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="ml-auto"
-                  aria-label="标为已读"
-                  onClick={() => void onMarkRead(item.id)}
-                >
-                  <CheckCheck className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">标为已读</span>
-                </Button>
-              )}
-            </div>
-
-            <h3 className="mt-2 text-title font-semibold text-fg">{item.title}</h3>
-            <BriefSummary markdown={item.summaryMd} sources={item.sources} />
-
-            {item.sources.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
-                {item.sources.map((src, idx) => (
-                  <a
-                    key={`${item.id}-src-${idx}`}
-                    href={src.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={src.url}
-                    className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-tag bg-subtle pr-2.5 pl-2 text-caption text-fg-2 transition-colors hover:bg-muted hover:text-fg"
-                  >
-                    <span className="font-semibold text-fg-3 tabular-nums">{idx + 1}</span>
-                    <span className="truncate">
-                      {sourceHost(src)}
-                      {src.title ? ` · ${src.title}` : ""}
-                    </span>
-                  </a>
-                ))}
-              </div>
-            )}
-          </article>
+          <UpdateCard key={item.id} item={item} showTopic={!selectedTopic} onMarkRead={onMarkRead} />
         ))
       )}
     </div>

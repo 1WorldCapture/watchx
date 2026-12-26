@@ -53,9 +53,9 @@ it("keeps the selected topic's rule and brief when an earlier response arrives l
   expect(screen.getByRole("article").textContent).toContain("Beta brief");
 });
 
-it("renders mixed Markdown in the feed and links only citations in prose", async () => {
+it("marks a brief read on expansion and links only citations in Markdown prose", async () => {
   const update = {
-    id: "brief", title: "巡检简报", createdAt: "2026-12-25",
+    id: "brief", title: "巡检简报", createdAt: "2026-12-25", isRead: false,
     sources: [{ title: "来源", url: "https://example.org/source" }],
     summaryMd: [
       "## 到账状态",
@@ -64,9 +64,21 @@ it("renders mixed Markdown in the feed and links only citations in prose", async
       "| 时间 | 状态 |\n| --- | --- |\n| 21:00 | 待确认 |",
     ].join("\n\n"),
   };
-  mockApi({ "/api/updates": () => Response.json({ updates: [update] }) });
+  mockApi({
+    "/api/updates": () => Response.json({ updates: [update] }),
+    "/api/updates/brief/read": ({ method }) => {
+      update.isRead = method === "PATCH";
+      return Response.json({ ok: update.isRead });
+    },
+  });
   render(<WorkspaceShell />);
   fireEvent.click(await screen.findByRole("button", { name: /最新动态/ }));
+  const card = await screen.findByRole("button", { name: /巡检简报/, expanded: false });
+  expect(screen.getByLabelText("未读")).toBeTruthy();
+  expect(card.textContent).toContain("尚未确认。请等待后续消息。");
+  expect(screen.queryByRole("table")).toBeNull();
+  fireEvent.click(screen.getByText("巡检简报"));
+  await waitFor(() => expect(screen.queryByLabelText("未读")).toBeNull());
   await screen.findByRole("heading", { name: "到账状态" });
   expect(screen.getByRole("strong").textContent).toBe("尚未确认。");
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
@@ -75,6 +87,9 @@ it("renders mixed Markdown in the feed and links only citations in prose", async
   expect(screen.getByRole("link", { name: "追踪站 [1]" }).getAttribute("href")).toBe("https://example.org/status");
   expect(screen.getByRole("article").textContent).toContain("[2]");
   expect(screen.getByRole("cell", { name: "待确认" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /收起/, expanded: true }));
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByLabelText("未读")).toBeNull();
 });
 
 it("retains topics and the full unread count on refresh failure, then recovers", async () => {
