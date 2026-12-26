@@ -4,7 +4,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AdminConsole } from "./admin-console";
 import { WorkspaceShell } from "./workspace-shell";
 
-vi.mock("./master-chat-pane", () => ({ MasterChatPane: () => null }));
+vi.mock("./master-chat-pane", () => ({
+  MasterChatPane: ({ prompt }: { prompt: string | null }) => prompt && <p data-testid="chat-prompt">{prompt}</p>,
+}));
 
 afterEach(() => {
   cleanup();
@@ -53,13 +55,14 @@ it("keeps the selected topic's rule and brief when an earlier response arrives l
   expect(screen.getByRole("article").textContent).toContain("Beta brief");
 });
 
-it("marks a brief read on expansion and links only citations in Markdown prose", async () => {
+it("opens a brief on its own page, marks it read, links only citations, and asks the agent about it", async () => {
   const update = {
-    id: "brief", title: "巡检简报", createdAt: "2026-12-25", isRead: false,
+    id: "brief", topicId: "Alpha", topicTitle: "Alpha", title: "巡检简报", createdAt: "2026-12-25", isRead: false,
     sources: [{ title: "来源", url: "https://example.org/source" }],
     summaryMd: [
       "## 到账状态",
-      "**尚未确认。**请等待后续消息 [1]。",
+      "**时间线**",
+      "请等待后续消息 [1]：",
       "- 运行 `search[1]`\n- [追踪站 [1]](https://example.org/status) [2]",
       "| 时间 | 状态 |\n| --- | --- |\n| 21:00 | 待确认 |",
     ].join("\n\n"),
@@ -73,27 +76,38 @@ it("marks a brief read on expansion and links only citations in Markdown prose",
   });
   render(<WorkspaceShell />);
   fireEvent.click(await screen.findByRole("button", { name: /最新动态/ }));
-  const card = await screen.findByRole("button", { name: /巡检简报/, expanded: false });
+  const card = await screen.findByRole("button", { name: /巡检简报/ });
   expect(screen.getByLabelText("未读")).toBeTruthy();
-  expect(card.textContent).toContain("尚未确认。请等待后续消息。");
+  // The preview skips the heading and the bold label, and reads on past the sentence that introduces the list.
+  expect(card.textContent).toContain("请等待后续消息： 运行 search[1] 追踪站 [1] [2]");
+  expect(card.textContent).not.toContain("到账状态");
   expect(screen.queryByRole("table")).toBeNull();
-  fireEvent.click(screen.getByText("巡检简报"));
-  await waitFor(() => expect(screen.queryByLabelText("未读")).toBeNull());
+  fireEvent.click(card);
   await screen.findByRole("heading", { name: "到账状态" });
-  expect(screen.getByRole("strong").textContent).toBe("尚未确认。");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("巡检简报");
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
   expect(screen.getByRole("code").textContent).toBe("search[1]");
   expect(screen.getByRole("link", { name: "1" }).getAttribute("href")).toBe("https://example.org/source");
   expect(screen.getByRole("link", { name: "追踪站 [1]" }).getAttribute("href")).toBe("https://example.org/status");
   expect(screen.getByRole("article").textContent).toContain("[2]");
   expect(screen.getByRole("cell", { name: "待确认" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /收起/, expanded: true }));
+  await waitFor(() => expect(update.isRead).toBe(true));
+
+  fireEvent.click(screen.getByRole("button", { name: "返回" }));
   expect(screen.queryByRole("table")).toBeNull();
-  expect(screen.queryByLabelText("未读")).toBeNull();
+  await waitFor(() => expect(screen.queryByLabelText("未读")).toBeNull());
+
+  fireEvent.click(screen.getByRole("button", { name: /巡检简报/ }));
+  fireEvent.change(await screen.findByLabelText("就这条动态问主助手"), { target: { value: "接下来怎么跟进？" } });
+  fireEvent.click(screen.getByRole("button", { name: "提问" }));
+  const prompt = await screen.findByTestId("chat-prompt");
+  expect(prompt.textContent).toContain("「Alpha」的动态「巡检简报」");
+  expect(prompt.textContent).toContain("动态 ID：brief");
+  expect(prompt.textContent).toMatch(/接下来怎么跟进？$/);
 });
 
 it("keeps an unread brief open until the reader leaves the filter", async () => {
-  const brief = { id: "older", title: "较早的动态", summaryMd: "正文", sources: [], createdAt: "2026-01-01", isRead: false };
+  const brief = { id: "older", topicId: "Alpha", title: "较早的动态", summaryMd: "正文", sources: [], createdAt: "2026-01-01", isRead: false };
   mockApi({
     "/api/updates?filter=unread": () => Response.json({ updates: brief.isRead ? [] : [brief], nextCursor: null }),
     "/api/updates/older/read": () => {
@@ -105,8 +119,10 @@ it("keeps an unread brief open until the reader leaves the filter", async () => 
   fireEvent.click(await screen.findByRole("button", { name: /最新动态/ }));
   fireEvent.click(screen.getByRole("button", { name: /^未读/ }));
   fireEvent.click(await screen.findByText(brief.title));
-  await waitFor(() => expect(screen.queryByLabelText("未读")).toBeNull());
-  expect(screen.getByRole("button", { name: /较早的动态/, expanded: true })).toBeTruthy();
+  await waitFor(() => expect(brief.isRead).toBe(true));
+  fireEvent.click(await screen.findByRole("button", { name: "返回" }));
+  expect(screen.getByRole("button", { name: /较早的动态/ })).toBeTruthy();
+  expect(screen.queryByLabelText("未读")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "全部" }));
   await screen.findByText("还没有新进展");
   fireEvent.click(screen.getByRole("button", { name: /^未读/ }));

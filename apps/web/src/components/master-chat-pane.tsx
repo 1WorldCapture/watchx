@@ -6,6 +6,7 @@ import {
   type Message as AgUiMessage,
   useAgent,
   useConfigureSuggestions,
+  useCopilotKit,
   useDefaultRenderTool,
 } from "@copilotkit/react-core/v2";
 import type { TopicProposalRecord } from "@watchx/shared";
@@ -22,6 +23,9 @@ interface MasterChatPaneProps {
   onRunFinished: () => void;
   onConfirmProposal: (proposalId: string, runNow: boolean) => Promise<void>;
   onRejectProposal: (proposalId: string) => Promise<void>;
+  /** A message to send on the user's behalf, such as a question asked from an update's page. */
+  prompt: string | null;
+  onPromptSent: () => void;
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -122,9 +126,28 @@ function MasterChat({
   onRunFinished,
   onConfirmProposal,
   onRejectProposal,
+  prompt,
+  onPromptSent,
 }: MasterChatPaneProps) {
   const threadId = `user:${userId}`;
   const { agent, isReady } = useAgent({ agentId: "watchx_master" });
+  const { copilotkit } = useCopilotKit();
+
+  // Send it the way CopilotChat's own input does, after any run in progress settles.
+  useEffect(() => {
+    if (!isReady || !prompt) return;
+    onPromptSent();
+    void (async () => {
+      if (agent.isRunning) {
+        await new Promise<void>((resolve) => {
+          const subscription = agent.subscribe({ onRunFinalized: () => { subscription.unsubscribe(); resolve(); } });
+        });
+      }
+      agent.addMessage({ id: crypto.randomUUID(), role: "user", content: prompt });
+      // Same object; pnpm installs @ag-ui/client once per zod peer, so its type is declared twice.
+      await copilotkit.runAgent({ agent: agent as unknown as Parameters<typeof copilotkit.runAgent>[0]["agent"] });
+    })().catch((error) => console.error("[watchx] handoff failed", error));
+  }, [agent, copilotkit, isReady, prompt, onPromptSent]);
 
   // Subscribe to AG-UI state snapshots (pendingProposals) and run completions to keep sidebar & Credits fresh
   useEffect(() => {

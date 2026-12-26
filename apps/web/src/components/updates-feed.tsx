@@ -1,7 +1,7 @@
 "use client";
 
 import type { TopicPortfolioItem, TopicStatus, UpdateSource } from "@watchx/shared";
-import { Activity, AlertTriangle, ArrowUpRight, ChevronDown, Flame, Link2, Pause, Play, RefreshCw } from "lucide-react";
+import { Activity, AlertTriangle, ArrowLeft, ArrowUpRight, Flame, Link2, Pause, Play, RefreshCw, Sparkles } from "lucide-react";
 import type { Root } from "mdast";
 import { findAndReplace } from "mdast-util-find-and-replace";
 import { toString } from "mdast-util-to-string";
@@ -16,7 +16,7 @@ interface UpdatesFeedProps {
   updates: FeedUpdateItem[];
   filter: FeedFilter;
   selectedTopic: TopicPortfolioItem | null;
-  onMarkRead: (updateId: string) => Promise<void>;
+  onOpen: (item: FeedUpdateItem) => void;
   onTriggerRun?: (topicId: string) => Promise<string>;
   onToggleStatus?: (
     topicId: string,
@@ -49,12 +49,12 @@ const landscapes = [
   ["#eed0fc", "#b284ef", "#6035ad"], ["#ffe8a4", "#8fc096", "#206655"],
 ];
 
-function TopicPortrait({ id }: { id: string }) {
+export function TopicPortrait({ id, className = "size-10" }: { id: string; className?: string }) {
   let seed = 0;
   for (const char of id) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
   const [sky, hills, foreground] = landscapes[seed % landscapes.length]!;
   return (
-    <svg aria-hidden="true" viewBox="0 0 40 40" className="size-10 shrink-0 rounded-full" style={{ backgroundColor: sky }}>
+    <svg aria-hidden="true" viewBox="0 0 40 40" className={`shrink-0 rounded-full ${className}`} style={{ backgroundColor: sky }}>
       <g transform={seed % 2 ? "translate(40 0) scale(-1 1)" : undefined}>
         <circle cx="26" cy={11 + seed % 5} r="6" fill="white" />
         <path d={seed % 3 ? "M0 23 12 10 28 27 40 15V40H0Z" : "M0 14Q8 11 19 22T40 15V40H0Z"} fill={hills} />
@@ -96,16 +96,25 @@ const briefComponents: Components = {
   ),
 };
 
-// Keep the preview plain text so the disclosure button never contains links.
+// Plain-text preview of the opening prose. Briefs often open with a heading, a bold label such as
+// "**时间线**", or a sentence ending in "：" that introduces a list, so keep reading past those.
 function remarkPreview(sources: UpdateSource[]) {
   return (tree: Root) => {
-    const lead = tree.children.find((node) => node.type === "paragraph" || node.type === "list");
-    const first = lead?.type === "list" ? lead.children[0] : lead;
-    if (first) {
-      findAndReplace(first, [/\s*\[(\d+)\]/g, (_, index: string) => sources[Number(index) - 1] ? "" : false],
-        { ignore: ["link", "linkReference"] });
+    findAndReplace(tree, [/\s*\[(\d+)\]/g, (_, index: string) => sources[Number(index) - 1] ? "" : false],
+      { ignore: ["link", "linkReference"] });
+    const parts: string[] = [];
+    for (const node of tree.children) {
+      if (parts.join("").length > 200) break;
+      if (node.type === "paragraph") {
+        const label = node.children.every((child) => child.type === "strong" || (child.type === "text" && !child.value.trim()));
+        if (!label) parts.push(toString(node, { includeHtml: false }));
+      } else if (node.type === "list") {
+        parts.push(...node.children.map((item) => toString(item, { includeHtml: false })));
+      } else if (node.type === "blockquote") {
+        parts.push(toString(node, { includeHtml: false }));
+      }
     }
-    tree.children = [{ type: "text", value: toString(first, { includeHtml: false }) }];
+    tree.children = [{ type: "text", value: parts.join(" ") }];
   };
 }
 
@@ -131,109 +140,160 @@ function sourceHost(src: UpdateSource): string {
   }
 }
 
-function UpdateRow({ item, showTopic, onMarkRead }: {
+function UpdateMeta({ item, topic }: { item: FeedUpdateItem; topic: string | undefined }) {
+  return (
+    <span className="flex items-center gap-1.5 text-body-sm whitespace-nowrap text-fg-3">
+      {topic && <><span className="truncate text-[15px] font-semibold text-fg" title={topic}>{topic}</span>·</>}
+      <time className="shrink-0" dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()}>
+        {formatRelativeTime(item.createdAt)}
+      </time>
+      {!item.isRead && <span className="size-2 shrink-0 rounded-full bg-signal-500" aria-label="未读" />}
+      {item.importance === "high" && (
+        <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-caption font-medium text-hot-fg">
+          <Flame className="size-3.5 fill-hot-dot text-hot-dot" />重要
+        </span>
+      )}
+    </span>
+  );
+}
+
+function UpdateRow({ item, showTopic, onOpen }: {
   item: FeedUpdateItem;
   showTopic: boolean;
-  onMarkRead: UpdatesFeedProps["onMarkRead"];
+  onOpen: UpdatesFeedProps["onOpen"];
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [marking, setMarking] = useState(false);
-  const header = useRef<HTMLButtonElement>(null);
   const preview = useMemo(() => (
     <Markdown remarkPlugins={[remarkGfm, remarkCjkFriendly, [remarkPreview, item.sources]]}>{item.summaryMd}</Markdown>
   ), [item.summaryMd, item.sources]);
-
-  async function toggle() {
-    setExpanded(!expanded);
-    if (expanded || item.isRead || marking) return;
-    setMarking(true);
-    try {
-      await onMarkRead(item.id);
-    } finally {
-      setMarking(false);
-    }
-  }
-
-  const topic = showTopic && item.topicTitle;
+  const topic = showTopic ? item.topicTitle : undefined;
   const firstSource = item.sources[0];
   return (
     <article className="border-b border-line bg-surface">
       <button
-        ref={header}
         type="button"
-        aria-expanded={expanded}
-        onClick={() => void toggle()}
-        className="group flex w-full cursor-pointer items-start gap-3 px-4 pt-4 text-left hover:bg-subtle/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal-500"
+        onClick={() => onOpen(item)}
+        className="flex w-full cursor-pointer items-start gap-3 px-4 pt-3.5 pb-3 text-left transition-colors duration-[120ms] hover:bg-subtle/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal-500"
       >
         {topic && <TopicPortrait id={item.topicId} />}
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 text-body-sm whitespace-nowrap text-fg-3">
-            {topic && <><span className="truncate text-[15px] font-semibold text-fg" title={topic}>{topic}</span>·</>}
-            <time className="shrink-0" dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()}>
-              {formatRelativeTime(item.createdAt)}
-            </time>
-            {!item.isRead && <span className="size-2 shrink-0 rounded-full bg-signal-500" aria-label="未读" />}
-            {item.importance === "high" && (
-              <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-caption font-medium text-hot-fg">
-                <Flame className="size-3.5 fill-hot-dot text-hot-dot" />重要
-              </span>
-            )}
-          </span>
-          <span className="mt-1 block text-title font-semibold text-balance wrap-anywhere text-fg">{item.title}</span>
-          {!expanded && <span className="mt-1 line-clamp-4 wrap-anywhere text-[15px] leading-6 text-fg-2 empty:hidden">{preview}</span>}
-          {!expanded && <span className="flex min-h-11 items-center justify-end gap-2 text-body-sm">
-            {firstSource && (
-              <span className="mr-auto inline-flex min-w-0 items-center gap-1 text-fg-3">
-                <Link2 className="size-4 shrink-0" />
-                <span className="truncate">{sourceHost(firstSource)}</span>
-                {item.sources.length > 1 && <span className="shrink-0">等 {item.sources.length} 个来源</span>}
-              </span>
-            )}
-            <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-signal-600 group-hover:text-signal-700">
-              展开全文 <ChevronDown className="size-3.5" />
+          <UpdateMeta item={item} topic={topic} />
+          <span className="mt-1 block text-title font-semibold wrap-anywhere text-fg">{item.title}</span>
+          <span className="mt-1 line-clamp-4 wrap-anywhere text-[15px] leading-6 text-fg-2 empty:hidden">{preview}</span>
+          {firstSource && (
+            <span className="mt-2 flex min-w-0 items-center gap-1 text-body-sm text-fg-3">
+              <Link2 className="size-4 shrink-0" />
+              <span className="truncate">{sourceHost(firstSource)}</span>
+              {item.sources.length > 1 && <span className="shrink-0">等 {item.sources.length} 个来源</span>}
             </span>
-          </span>}
+          )}
         </span>
       </button>
-      {expanded && (
-        <div className={`pt-1 pr-4 ${topic ? "pl-[68px]" : "pl-4"}`}>
-          <BriefSummary markdown={item.summaryMd} sources={item.sources} />
-          {item.sources.length > 0 && (
-            <div className="mt-3 divide-y divide-line rounded-control border border-line">
-              {item.sources.map((src, idx) => (
-                <a
-                  key={`${item.id}-src-${idx}`}
-                  href={src.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={src.url}
-                  className="flex min-h-11 items-center gap-2 px-3 text-body-sm text-fg-2 hover:bg-subtle hover:text-fg"
-                >
-                  <span className="font-semibold text-fg-3 tabular-nums">{idx + 1}</span>
-                  <span className="min-w-0 flex-1 py-1.5">
-                    {src.title && <span className="block truncate font-medium text-fg">{src.title}</span>}
-                    <span className="block truncate text-caption text-fg-3">{sourceHost(src)}</span>
-                  </span>
-                  <ArrowUpRight className="size-4 shrink-0 text-fg-3" />
-                </a>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            aria-expanded="true"
-            onClick={() => {
-              header.current?.focus({ preventScroll: true });
-              header.current?.scrollIntoView?.({ block: "nearest" });
-              setExpanded(false);
-            }}
-            className="ml-auto flex h-11 cursor-pointer items-center gap-0.5 text-body-sm font-medium text-signal-600 hover:text-signal-700"
-          >
-            收起 <ChevronDown className="size-3.5 rotate-180" />
-          </button>
-        </div>
-      )}
     </article>
+  );
+}
+
+const ASK_SUGGESTIONS = ["这条动态意味着什么？", "接下来我该重点关注什么？", "调整这个主题的追踪规则"];
+
+/** One update on its own page, with a composer that continues the conversation with the master agent. */
+export function UpdateDetail({ item, onBack, onAsk }: {
+  item: FeedUpdateItem;
+  onBack: () => void;
+  onAsk: (message: string) => void;
+}) {
+  const [question, setQuestion] = useState("");
+  function ask(text: string) {
+    if (!text.trim()) return;
+    onAsk(`关于主题「${item.topicTitle ?? "未命名主题"}」的动态「${item.title}」（主题 ID：${item.topicId}，动态 ID：${item.id}）：${text.trim()}`);
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[680px]">
+      <div className="sticky top-0 z-10 flex h-[52px] items-center gap-2 bg-surface/95 px-2 backdrop-blur">
+        <Button variant="icon" size="lg" onClick={onBack} aria-label="返回" title="返回" className="rounded-full">
+          <ArrowLeft className="size-5" />
+        </Button>
+        <h2 className="text-title font-semibold text-fg">动态</h2>
+      </div>
+
+      <article className="px-4 pb-4">
+        <div className="flex items-center gap-3">
+          <TopicPortrait id={item.topicId} />
+          <div className="min-w-0 flex-1">
+            <UpdateMeta item={{ ...item, isRead: true }} topic={item.topicTitle} />
+          </div>
+        </div>
+        <h1 className="mt-3 text-title-lg font-semibold wrap-anywhere text-fg">{item.title}</h1>
+        <div className="mt-3">
+          <BriefSummary markdown={item.summaryMd} sources={item.sources} />
+        </div>
+        {item.sources.length > 0 && (
+          <div className="mt-4 divide-y divide-line rounded-card border border-line">
+            {item.sources.map((src, idx) => (
+              <a
+                key={`${item.id}-src-${idx}`}
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={src.url}
+                className="flex min-h-11 items-center gap-2 px-3 text-body-sm text-fg-2 hover:bg-subtle hover:text-fg"
+              >
+                <span className="font-semibold text-fg-3 tabular-nums">{idx + 1}</span>
+                <span className="min-w-0 flex-1 py-1.5">
+                  {src.title && <span className="block truncate font-medium text-fg">{src.title}</span>}
+                  <span className="block truncate text-caption text-fg-3">{sourceHost(src)}</span>
+                </span>
+                <ArrowUpRight className="size-4 shrink-0 text-fg-3" />
+              </a>
+            ))}
+          </div>
+        )}
+        <p className="mt-4 text-body-sm text-fg-3">
+          {new Date(item.createdAt).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" })}
+          {item.sources.length > 0 && ` · ${item.sources.length} 个来源`}
+        </p>
+      </article>
+
+      <form
+        onSubmit={(event) => { event.preventDefault(); ask(question); }}
+        className="border-y border-line px-4 py-3"
+      >
+        <div className="flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-white">
+            <Sparkles className="size-[18px]" />
+          </span>
+          <textarea
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                ask(question);
+              }
+            }}
+            rows={2}
+            aria-label="就这条动态问主助手"
+            placeholder="就这条动态问主助手，比如它意味着什么、接下来要盯什么…"
+            className="min-h-10 flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-fg outline-none placeholder:text-fg-3"
+          />
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2 pl-[52px]">
+          {ASK_SUGGESTIONS.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              onClick={() => ask(suggestion)}
+              className="h-8 cursor-pointer rounded-full border border-line-strong px-3 text-body-sm text-fg-2 hover:bg-subtle hover:text-fg"
+            >
+              {suggestion}
+            </button>
+          ))}
+          <Button type="submit" variant="primary" disabled={!question.trim()} className="ml-auto rounded-full px-4">
+            提问
+          </Button>
+        </div>
+      </form>
+      <p className="px-4 py-3 text-caption text-fg-3">提问会带上这条动态，在主助手对话里继续。</p>
+    </div>
   );
 }
 
@@ -241,7 +301,7 @@ export function UpdatesFeed({
   updates,
   filter,
   selectedTopic,
-  onMarkRead,
+  onOpen,
   onTriggerRun,
   onToggleStatus,
 }: UpdatesFeedProps) {
@@ -353,7 +413,7 @@ export function UpdatesFeed({
       ) : (
         <div className={selectedTopic ? "overflow-hidden rounded-card border border-line [&>article:last-child]:border-0" : ""}>
           {updates.map((item) => (
-            <UpdateRow key={item.id} item={item} showTopic={!selectedTopic} onMarkRead={onMarkRead} />
+            <UpdateRow key={item.id} item={item} showTopic={!selectedTopic} onOpen={onOpen} />
           ))}
         </div>
       )}
