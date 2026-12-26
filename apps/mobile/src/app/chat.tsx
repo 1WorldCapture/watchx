@@ -4,11 +4,13 @@ import {
   summarizeToolParameters, TOOL_LABELS, useWorkspaceData,
 } from "@watchx/client";
 import type { TopicProposalRecord } from "@watchx/shared";
-import { ArrowUp, Check, Square } from "lucide-react-native";
+import { router } from "expo-router";
+import { ArrowLeft, Check } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChatMarkdown } from "@/components/brief-markdown";
+import { Composer } from "@/components/composer";
 import { ProposalCard } from "@/components/proposal-card";
 import { color } from "@/components/ui";
 import { useHandoff } from "@/lib/handoff";
@@ -76,12 +78,6 @@ export default function ChatScreen() {
     agent.addMessage({ id: newId(), role: "user", content: text.trim() });
     await copilotkit.runAgent({ agent: coreAgent });
   }, [agent, coreAgent, copilotkit]);
-
-  function submit() {
-    const text = input;
-    setInput("");
-    void send(text).catch((error: unknown) => console.warn("[watchx] run failed", error));
-  }
 
   // A question asked from an update's page.
   useEffect(() => {
@@ -156,9 +152,12 @@ export default function ChatScreen() {
 
   const empty = connected && visible.length === 0;
   return (
-    <KeyboardAvoidingView behavior="padding" className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
-      <View className="h-[52px] flex-row items-center border-b border-line px-4">
-        <Text className="text-title-lg font-semibold text-fg">主助手</Text>
+    <KeyboardAvoidingView behavior="padding" className="flex-1 bg-surface" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      <View className="h-[52px] flex-row items-center gap-4 border-b border-line px-2">
+        <Pressable onPress={() => router.back()} accessibilityLabel="返回" hitSlop={8} className="size-11 items-center justify-center rounded-full active:bg-subtle">
+          <ArrowLeft size={22} color={color.fg} />
+        </Pressable>
+        <Text className="text-title font-semibold text-fg">主助手</Text>
       </View>
       {!data.llmConfigured && (
         <Text className="bg-warning-bg px-4 py-2.5 text-body-sm text-warning-fg">平台模型密钥未配置，主助手暂时无法回复。请管理员在网页版管理后台配置。</Text>
@@ -174,13 +173,6 @@ export default function ChatScreen() {
           <Text className="mt-3 text-center text-body text-fg-2">
             告诉我你想持续关注的人、公司或事件。我会先查重、做一次快速调研，再给你提案，你确认后才会开始巡检。
           </Text>
-          <View className="mt-6 gap-2">
-            {CHAT_SUGGESTIONS.map((s) => (
-              <Pressable key={s.title} onPress={() => void send(s.message)} className="rounded-card border border-line px-4 py-3 active:bg-subtle">
-                <Text className="text-body font-medium text-fg">{s.title}</Text>
-              </Pressable>
-            ))}
-          </View>
         </View>
       ) : (
         <FlatList
@@ -204,32 +196,18 @@ export default function ChatScreen() {
         />
       )}
       {runError && <Text className="bg-danger-bg px-4 py-2 text-body-sm text-danger-fg">{runError}</Text>}
-      <View className="border-t border-line px-3 pb-2 pt-2">
-        <View className="flex-row items-end gap-2 rounded-sheet border border-line-strong px-3 py-1.5">
-          <TextInput
-            value={input}
-            onChangeText={setInput}
-            multiline
-            placeholder="告诉我你想持续关注的人、公司或事件"
-            placeholderTextColor={color.disabled}
-            className="max-h-32 min-h-10 flex-1 py-2 text-[15px] leading-6 text-fg"
-          />
-          {running ? (
-            <Pressable onPress={() => copilotkit.stopAgent({ agent: coreAgent })} accessibilityLabel="停止生成" className="mb-0.5 size-9 items-center justify-center rounded-full bg-ink">
-              <Square size={14} color={color.white} fill={color.white} />
-            </Pressable>
-          ) : (
-            <Pressable
-              onPress={submit}
-              disabled={!input.trim() || !connected}
-              accessibilityLabel="发送"
-              className={`mb-0.5 size-9 items-center justify-center rounded-full ${input.trim() ? "bg-ink" : "bg-muted"}`}
-            >
-              <ArrowUp size={18} color={input.trim() ? color.white : color.fg3} />
-            </Pressable>
-          )}
-        </View>
-        <Text className="mt-1.5 text-center text-caption text-fg-3">{CHAT_DISCLAIMER}</Text>
+      <View className="pb-2">
+        <Composer
+          value={input}
+          onChange={setInput}
+          onSend={(text) => { setInput(""); void send(text).catch((error: unknown) => console.warn("[watchx] run failed", error)); }}
+          placeholder="告诉我你想持续关注的人、公司或事件"
+          suggestions={empty ? CHAT_SUGGESTIONS.map((s) => ({ label: s.title, message: s.message })) : []}
+          running={running}
+          onStop={() => copilotkit.stopAgent({ agent: coreAgent })}
+          disabled={!connected}
+        />
+        <Text className="mt-1.5 px-4 text-center text-caption text-fg-3">{CHAT_DISCLAIMER}</Text>
       </View>
     </KeyboardAvoidingView>
   );

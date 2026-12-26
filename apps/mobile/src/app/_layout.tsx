@@ -1,12 +1,14 @@
 import "../global.css";
 
+import { CopilotKitProvider } from "@copilotkit/react-native/headless";
+import { apiUrl, latestUserMessageFilter } from "@watchx/client";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { HandoffProvider } from "@/lib/handoff";
-import { SessionProvider, SessionQueries, useSession } from "@/lib/session";
+import { authHeaders, SessionProvider, SessionQueries, useSession } from "@/lib/session";
 
 export default function RootLayout() {
   return (
@@ -39,19 +41,27 @@ function Root() {
       </View>
     );
   }
+  const stack = (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "#ffffff" } }}>
+      <Stack.Protected guard={Boolean(user)}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="update/[id]" />
+        <Stack.Screen name="topic/[id]" />
+        <Stack.Screen name="chat" />
+      </Stack.Protected>
+      <Stack.Protected guard={!user}>
+        <Stack.Screen name="login" />
+      </Stack.Protected>
+    </Stack>
+  );
   return (
     <SessionQueries key={user?.id ?? "signed-out"}>
       <HandoffProvider>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "#ffffff" } }}>
-          <Stack.Protected guard={Boolean(user)}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="update/[id]" />
-            <Stack.Screen name="topic/[id]" />
-          </Stack.Protected>
-          <Stack.Protected guard={!user}>
-            <Stack.Screen name="login" />
-          </Stack.Protected>
-        </Stack>
+        {user ? (
+          <CopilotKitProvider runtimeUrl={apiUrl("/api/copilotkit")} headers={authHeaders} messageFilter={latestUserMessageFilter}>
+            {stack}
+          </CopilotKitProvider>
+        ) : stack}
       </HandoffProvider>
     </SessionQueries>
   );

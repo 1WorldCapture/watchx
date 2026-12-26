@@ -45,21 +45,6 @@ export function TopicPortrait({ id, size = 40 }: { id: string; size?: number }) 
   );
 }
 
-export function Avatar({ name, onPress, size = 32 }: { name: string; onPress?: () => void; size?: number }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel="账户菜单"
-      hitSlop={8}
-      className="items-center justify-center rounded-full bg-signal-600"
-      style={{ width: size, height: size }}
-    >
-      <Text className="text-body-sm font-semibold text-white">{name.trim().slice(0, 1).toUpperCase() || "?"}</Text>
-    </Pressable>
-  );
-}
-
 const TONE: Record<Tone, { badge: string; text: string; dot: string }> = {
   signal: { badge: "bg-signal-50", text: "text-signal-700", dot: "bg-signal-500" },
   success: { badge: "bg-success-bg", text: "text-success-fg", dot: "bg-success-dot" },

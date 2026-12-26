@@ -91,6 +91,10 @@ it("opens a brief on its own page, marks it read, links only citations, and asks
   expect(screen.getByRole("link", { name: "追踪站 [1]" }).getAttribute("href")).toBe("https://example.org/status");
   expect(screen.getByRole("article").textContent).toContain("[2]");
   expect(screen.getByRole("cell", { name: "待确认" })).toBeTruthy();
+  // The source list stays folded until asked for.
+  expect(screen.queryByRole("link", { name: /example\.org/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "来源 · 1" }));
+  expect(screen.getByRole("link", { name: /example\.org/ }).getAttribute("href")).toBe("https://example.org/source");
   await waitFor(() => expect(update.isRead).toBe(true));
 
   fireEvent.click(screen.getByRole("button", { name: "返回" }));

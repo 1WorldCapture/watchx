@@ -3,10 +3,8 @@ import { router, useNavigation } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AccountSheet } from "@/components/account-sheet";
-import { color, Avatar, EmptyState } from "@/components/ui";
+import { color, EmptyState } from "@/components/ui";
 import { UpdateRow } from "@/components/update-row";
-import { useUser } from "@/lib/session";
 
 const FILTERS: { key: FeedFilter; label: string; empty: [string, string] }[] = [
   { key: "all", label: "全部", empty: ["还没有动态", "关注一个主题后，主助手巡检到的新变化会出现在这里。"] },
@@ -15,10 +13,8 @@ const FILTERS: { key: FeedFilter; label: string; empty: [string, string] }[] = [
 ];
 
 export default function FeedScreen() {
-  const user = useUser();
   const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState<FeedFilter>("all");
-  const [accountOpen, setAccountOpen] = useState(false);
   const [pulling, setPulling] = useState(false);
   const data = useWorkspaceData(null, filter);
   const { feed, markRead } = data;
@@ -53,8 +49,7 @@ export default function FeedScreen() {
   const current = FILTERS.find((f) => f.key === filter)!;
   return (
     <View className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
-      <View className="flex-row items-center border-b border-line pl-4">
-        <Avatar name={user.displayName} onPress={() => setAccountOpen(true)} />
+      <View className="flex-row items-center border-b border-line">
         <View accessibilityRole="tablist" accessibilityLabel="筛选动态" className="flex-1 flex-row">
           {FILTERS.map(({ key, label }) => {
             const active = key === filter;
@@ -106,7 +101,6 @@ export default function FeedScreen() {
         }
         ListEmptyComponent={feed.isLoading ? <ActivityIndicator className="py-16" color={color.fg3} /> : <EmptyState title={current.empty[0]} body={current.empty[1]} />}
       />
-      <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} />
     </View>
   );
 }
